@@ -1,0 +1,16 @@
+target/
+out/
+*.class
+*.jar
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+__pycache__/
+*.pyc
+.venv/
