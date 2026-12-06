@@ -212,9 +212,15 @@
               <label class="fld hidden" id="fld-clean">Clean Price (per 100) <input name="clean_price" type="number" step="any" value="95.5"></label>
               <label class="fld hidden" id="fld-curve">Curve File (data/sample)
                 <select id="curve-select" name="curve_file"><option value="curve_sample.csv">curve_sample.csv</option></select>
+                <div id="curve-date-hint" class="field-err" style="color:var(--muted);"></div>
+                <button id="fit-curve-dates" type="button" class="btn sm" style="align-self:flex-start;margin-top:4px;">Fit dates to curve</button>
               </label>
-              <label class="fld hidden" id="fld-shift">Parallel Shift: <span id="shift-val">0</span> bp
-                <input id="shift-range" name="shift_bp" type="range" min="-200" max="200" step="5" value="0">
+              <label class="fld hidden" id="fld-shift">
+                <span style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <span>Parallel Shift: <strong id="shift-val">0</strong> bp</span>
+                  <button id="reset-shift" type="button" class="btn sm" style="padding:2px 7px;font-size:0.72rem;">Reset shift</button>
+                </span>
+                <input id="shift-range" name="shift_bp" type="range" min="-300" max="300" step="5" value="0">
               </label>
               <label class="fld hidden" id="fld-spread">Spread (bp) <input name="spread_bp" type="number" step="any" value="0"></label>
             </div>
@@ -413,6 +419,7 @@
   let lastPriceData = null;
   let lastBatchData = null;
   let activeShocks = new Set([-100, -50, 50, 100]);
+  let curveDates = { "curve_sample.csv": "2025-01-15" };
 
   function copyText(text, btn) {
     const done = () => {
@@ -461,9 +468,50 @@
     updateCliPreview();
   }
 
-  document.querySelectorAll(".mode-btn").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  function updateCurveHint() {
+    const sel = $("#curve-select");
+    const name = sel ? sel.value : "curve_sample.csv";
+    const cDate = curveDates[name];
+    $("#curve-date-hint").textContent = cDate
+      ? "Curve date: " + cDate + ". Settlement must be on or after it and within curve_max_age_days (10) of it."
+      : "Settlement must be within curve_max_age_days (10) of curve date.";
+  }
+
+  function addYearsIso(iso, yrs) {
+    const parts = iso.split("-").map(Number);
+    const y = parts[0] + yrs;
+    const m = String(parts[1]).padStart(2, "0");
+    const d = String(parts[2]).padStart(2, "0");
+    return y + "-" + m + "-" + d;
+  }
+
+  $("#curve-select").addEventListener("change", () => { updateCurveHint(); updateCliPreview(); });
+
+  $("#fit-curve-dates").addEventListener("click", () => {
+    const name = $("#curve-select").value;
+    const cDate = curveDates[name];
+    if (!cDate) return;
+    const form = $("#price-form");
+    form.elements.issue.value = cDate;
+    form.elements.settle.value = cDate;
+    form.elements.maturity.value = addYearsIso(cDate, 5);
+    clearFieldErrors();
+    $("#price-err").style.display = "none";
+    updateCliPreview();
+  });
+
+  $("#reset-shift").addEventListener("click", () => {
+    $("#shift-range").value = "0";
+    $("#shift-val").textContent = "0";
+    updateCliPreview();
+  });
+
+  document.querySelectorAll(".mode-btn").forEach((b) => b.addEventListener("click", () => { setMode(b.dataset.mode); updateCurveHint(); }));
   $("#shift-range").addEventListener("input", (e) => { $("#shift-val").textContent = e.target.value; updateCliPreview(); });
   $("#price-form").addEventListener("input", updateCliPreview);
+  $("#price-form").addEventListener("reset", () => {
+    setTimeout(() => { $("#shift-range").value = "0"; $("#shift-val").textContent = "0"; updateCliPreview(); }, 0);
+  });
 
   function updateCliPreview() {
     const fd = new FormData($("#price-form"));
@@ -477,7 +525,12 @@
     ];
     if (m === "YIELD") parts.push("--yield-pct " + fd.get("yield_pct"));
     else if (m === "PRICE_TO_YIELD") parts.push("--clean-price " + fd.get("clean_price"));
-    else parts.push("--curve data/sample/" + fd.get("curve_file"), "--shift-bp " + fd.get("shift_bp"), "--spread-bp " + fd.get("spread_bp"));
+    else {
+      parts.push("--curve data/sample/" + fd.get("curve_file"));
+      const shiftVal = Number(fd.get("shift_bp"));
+      if (shiftVal !== 0) parts.push("--shift-bp " + shiftVal);
+      parts.push("--spread-bp " + fd.get("spread_bp"));
+    }
     $("#cli-preview").textContent = parts.join(" ");
   }
   $("#copy-cli").addEventListener("click", () => copyText($("#cli-preview").textContent, $("#copy-cli")));
@@ -487,7 +540,10 @@
     if (!ex) return;
     const form = $("#price-form");
     Object.entries(ex).forEach(([k, v]) => { if (form.elements[k]) form.elements[k].value = v; });
+    $("#shift-range").value = "0";
+    $("#shift-val").textContent = "0";
     setMode(ex.mode);
+    updateCurveHint();
     clearFieldErrors();
     $("#price-err").style.display = "none";
   });
@@ -943,10 +999,14 @@
       if (c.ok) {
         const d = await c.json();
         const sel = $("#curve-select");
+        if (Array.isArray(d.curve_details)) {
+          d.curve_details.forEach((item) => { if (item && item.name && item.curve_date) curveDates[item.name] = item.curve_date; });
+        }
         if (sel && Array.isArray(d.curves) && d.curves.length > 0) {
           clear(sel);
           d.curves.forEach((n) => { const o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
         }
+        updateCurveHint();
       }
     } catch (_) {}
   }

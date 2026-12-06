@@ -136,8 +136,18 @@ public final class BondForgeServer implements AutoCloseable {
                 body.put("last_digest", lastDigest.get());
                 sendJson(ex, 200, body);
             } else if ("GET".equals(method) && "/api/curves".equals(path)) {
+                List<String> names = listAllowedCurves();
+                List<Map<String, Object>> details = new ArrayList<>(names.size());
+                for (String name : names) {
+                    YieldCurve yc = YieldCurve.loadCsv(resolveSampleCurve(name));
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("name", name);
+                    item.put("curve_date", yc.curveDate().toString());
+                    details.add(item);
+                }
                 Map<String, Object> body = new LinkedHashMap<>();
-                body.put("curves", listAllowedCurves());
+                body.put("curves", names);
+                body.put("curve_details", details);
                 sendJson(ex, 200, body);
             } else if ("POST".equals(method) && "/api/price".equals(path)) {
                 handlePrice(ex);

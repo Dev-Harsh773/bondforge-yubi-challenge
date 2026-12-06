@@ -266,6 +266,8 @@ class ApiServerTest {
         assertTrue(ui.body().contains("Demo front end for the BondForge engine. The CLI and batch pipeline are the primary interface."));
         assertTrue(ui.body().contains("Load example"));
         assertTrue(ui.body().contains("Run in CLI"));
+        assertTrue(ui.body().contains("Fit dates to curve"));
+        assertTrue(ui.body().contains("Reset shift"));
         assertTrue(ui.body().contains("Download all rejected"));
         assertNotNull(m.get("rejection_histogram"));
     }
@@ -279,6 +281,10 @@ class ApiServerTest {
         List<String> curves = (List<String>) m.get("curves");
         assertTrue(curves.contains("curve_sample.csv"));
         assertFalse(curves.contains("bonds_sample.csv"));
+        List<Map<String, Object>> details = (List<Map<String, Object>>) m.get("curve_details");
+        assertNotNull(details);
+        assertTrue(details.stream().anyMatch(d ->
+                "curve_sample.csv".equals(d.get("name")) && "2025-01-15".equals(d.get("curve_date"))));
 
         assertEquals(404, get("/api/curves/../pom.xml").statusCode());
         assertEquals(404, get("/api/curves/curve_sample.csv").statusCode());
