@@ -615,6 +615,16 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | SUBMISSION.md word count | `791` words (`<= 800` limit) | `wc -w SUBMISSION.md` |
 | Time ledger (per section vs box) | S1: ~14m / 25m \| S2: ~12m / 25m \| S3: ~12m / 25m \| S4+addendum: ~42m / 55m \| S5: ~10m / 40m | B7 timestamps |
 
+### Section 6 (Optional UI branch `ui`, `final-submission` untouched)
+
+| Metric | Value | Command |
+|---|---|---|
+| Tests (total / passed / failed) | `196 / 196 / 0` (13 new `ApiServerTest` + 183 earlier) | `docker build --target test-builder -t bondforge-test:1.0.0 . && docker run --rm bondforge-test:1.0.0 mvn test` |
+| Cold `docker build --no-cache` before / after | `46.50 s` -> **`43.30 s`** (zero new Maven deps) | `docker build --no-cache -q -t bondforge:1.0.0 .` |
+| Digest D4 unchanged proof (`selfcheck`) | `893b4edfe5ad75c6...` (`1T == 8T`, `SELFCHECK PASS`) | `docker run --rm bondforge:1.0.0` |
+| API vs CLI equality | `/api/price` par clean `100.0`, mod dur `4.376032`; `/api/batch` `bonds_sample.csv` digest == CLI `BatchRunner` digest | `mvn -Dtest=ApiServerTest test` |
+| `POST /api/price` latency (200 local reqs) | median `44.515 ms`, p95 `48.264 ms` | `mvn -Dtest=ApiServerTest test` |
+
 ## B6. Open questions
 
 | ID | Question | Owner | Status |
@@ -631,7 +641,8 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | 2 | 2026-12-06 12:13 IST | | 119/119 tests pass (73 new), cold build 90.40 s |
 | 3 | 2026-12-06 12:25 IST | | 150/150 tests pass (31 new), cold build+selfcheck 126.84 s, Cut List #1 applied |
 | 4 | 2026-12-06 13:07 IST | 2026-12-06 13:13 IST | 180/180 tests pass, unified production pricer (`D3`), `GLD-0135` & `Thirty360.USA` fixed, 309/320 strict + 11 proven Cat-3 exemptions, 4.43x 8T speedup |
-| 5 | 2026-12-06 13:23 IST | | 183/183 tests pass, `317/320` strict + 3 `ZERO_ICMA` exemptions (`D4`), lean cold build `46.50 s`, fresh-clone `57.21 s`, `SUBMISSION.md` `791` words, `DEFENSE.md` complete |
+| 5 | 2026-12-06 13:23 IST | 2026-12-06 13:30 IST | 183/183 tests pass, `317/320` strict + 3 `ZERO_ICMA` exemptions (`D4`), lean cold build `46.50 s`, fresh-clone `57.21 s`, `SUBMISSION.md` `791` words, `DEFENSE.md` complete |
+| 6 | 2026-12-06 13:36 IST | | Optional `ui` branch: `com.sun.net.httpserver` API + SPA, 196/196 tests pass, `D4` unchanged, cold build `43.30 s`, `final-submission` untouched |
 
 ## B8. Defense Prep Sheet (filled in Section 5)
 

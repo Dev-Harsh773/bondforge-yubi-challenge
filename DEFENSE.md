@@ -48,6 +48,18 @@
 14. **Why were Spring Boot and DB cut?**
     - Cut List #1 (`D-035`): Spring Boot added dependency/build weight threatening the 180 s cold-build budget, while scoring focuses on engine correctness, tests, performance, and defense.
 
+15. **Why does the optional API use `com.sun.net.httpserver` instead of Spring Boot?**
+    - Zero new Maven dependencies, zero cold-build bloat (`+0` external JARs), and `ArchitectureBoundaryTest` still guarantees `core` and `batch` stay pure Java.
+
+16. **How does the API prevent path traversal, XSS, and CSV injection?**
+    - Curve files are restricted to `data/sample/` with `/` / `\` / `..` rejected; batch downloads require a live UUID `run_id` and an allowlisted filename (`priced_bonds.csv`, `rejected_records.csv`, `warnings.csv`). The static UI uses `textContent` everywhere (never `innerHTML`), and `ResultWriter.guardCsv` prefixes `=`, `+`, `-`, `@` cells with `'`.
+
+17. **How are oversized uploads and temp files handled in `POST /api/batch`?**
+    - `readBodyBounded` enforces a `20 MB` cap (`HTTP 413 PAYLOAD_TOO_LARGE`). Each run writes to a unique temp directory reaped after 30 minutes or on server shutdown.
+
+18. **How do you know `/api/price` and `/api/batch` give the exact same numbers as the CLI?**
+    - `BondForgeServer` calls the exact same `ScheduleGenerator`, `YieldPricer`, `YtmSolver`, `CurvePricer`, `RiskCalculator`, `ShockSimulator`, and `BatchRunner` methods; `ApiServerTest` asserts parity with CLI values and identical `results_digest` on `bonds_sample.csv`.
+
 ---
 
 ## 2. Modified Constraint Drills

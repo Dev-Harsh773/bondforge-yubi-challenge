@@ -21,6 +21,12 @@ Deterministic, cash-flow-centric fixed-income pricing, YTM, risk, curve, and bat
 3. Verifies 320 QuantLib 1.36 golden cases (`317/320` strict `1e-8` price / `1e-9` YTM / `1e-5` risk; `3/320` proven `ZERO | ACT/ACT ICMA` exemptions).
 4. Prints `SELFCHECK PASS` and exits `0` automatically.
 
+### Run the UI
+```powershell
+docker run --rm -p 8080:8080 bondforge:1.0.0 serve --port 8080
+```
+Then open `http://localhost:8080` in your browser (tabs: **Price a bond**, **Batch file**, **About**; works offline with zero external dependencies).
+
 ## CLI Reference
 Run via `docker run --rm bondforge:1.0.0 <command> [flags]`:
 - `selfcheck`: End-to-end sample, 50k determinism, and QuantLib golden verification.

@@ -68,6 +68,7 @@ public final class Main {
                 case "gen-data" -> runGenData(args);
                 case "elasticity" -> runElasticity(args);
                 case "bench" -> runBench(args);
+                case "serve" -> runServe(args);
                 case "version", "--version", "-v" -> {
                     System.out.println(EngineInfo.summary());
                     yield 0;
@@ -104,6 +105,23 @@ public final class Main {
         GoldenVerifier.GoldenReport rep = GoldenVerifier.verify(golden);
         GoldenVerifier.printReport(rep);
         return rep.allPassed() ? 0 : 1;
+    }
+
+    private static int runServe(String[] args) throws IOException {
+        Map<String, String> opts = parseFlags(args, 1);
+        int port = Integer.parseInt(opts.getOrDefault("port", "8080"));
+        com.bondforge.api.BondForgeServer server = new com.bondforge.api.BondForgeServer(port);
+        Runtime.getRuntime().addShutdownHook(new Thread(server::close, "bondforge-api-shutdown"));
+        server.start();
+        System.out.printf(Locale.ROOT, "BondForge API/UI listening on http://localhost:%d (press Ctrl+C to stop)%n",
+                server.port());
+        try {
+            Thread.currentThread().join();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            server.close();
+        }
+        return 0;
     }
 
     private static int runBatch(String[] args) throws IOException {

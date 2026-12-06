@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BondForge — High-Precision Bond Pricing Engine</title>
+<style>
+  :root {
+    --bg: #f6f8fa; --surface: #ffffff; --text: #1f2328; --muted: #656d76;
+    --border: #d0d7de; --accent: #0969da; --accent-hover: #0550ae;
+    --ok: #1a7f37; --warn: #9a6700; --err: #cf222e; --err-bg: #ffebe9;
+    --code-bg: #eff1f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --surface: #161b22; --text: #e6edf3; --muted: #8b949e;
+      --border: #30363d; --accent: #58a6ff; --accent-hover: #79c0ff;
+      --ok: #3fb950; --warn: #d29922; --err: #f85149; --err-bg: #3b1219;
+      --code-bg: #21262d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  .tabs { display: flex; gap: 8px; }
+  .tab { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: 500; }
+  .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  main { max-width: 1120px; margin: 20px auto; padding: 0 16px; }
+  .panel { display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
+  .panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  label { display: flex; flex-direction: column; font-size: 0.85rem; color: var(--muted); gap: 4px; }
+  input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 0.92rem; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+  button.primary { background: var(--accent); color: #fff; border: none; padding: 9px 18px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  button.primary:hover { background: var(--accent-hover); }
+  .error-box { background: var(--err-bg); border: 1px solid var(--err); color: var(--err); padding: 10px 14px; border-radius: 6px; margin: 12px 0; display: none; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
+  .card { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; background: var(--bg); }
+  .card .k { font-size: 0.78rem; color: var(--muted); }
+  .card .v { font-size: 1.12rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+  th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: right; }
+  th:first-child, td:first-child, th.left, td.left { text-align: left; }
+  .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 28px; text-align: center; cursor: pointer; background: var(--bg); margin-bottom: 14px; }
+  .dropzone.drag { border-color: var(--accent); }
+  code { background: var(--code-bg); padding: 2px 6px; border-radius: 4px; font-size: 0.85rem; }
+  .hidden { display: none; }
+  a.btn { display: inline-block; padding: 7px 14px; border: 1px solid var(--border); border-radius: 6px; color: var(--accent); text-decoration: none; font-weight: 500; margin-right: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BondForge Pricing Engine</h1>
+  <nav class="tabs">
+    <button class="tab active" data-tab="price">Price a bond</button>
+    <button class="tab" data-tab="batch">Batch file</button>
+    <button class="tab" data-tab="about">About</button>
+  </nav>
+</header>
+<main>
+  <section id="tab-price" class="panel active">
+    <form id="price-form">
+      <div class="grid">
+        <label>Issue Date <input name="issue" type="date" value="2020-01-15" required></label>
+        <label>Maturity Date <input name="maturity" type="date" value="2025-01-15" required></label>
+        <label>Settlement Date <input name="settle" type="date" value="2020-01-15" required></label>
+        <label>Face Value <input name="face" type="number" step="any" value="100" required></label>
+        <label>Coupon Rate (%) <input name="coupon_pct" type="number" step="any" value="5.0" required></label>
+        <label>Frequency
+          <select name="freq">
+            <option value="SEMI_ANNUAL" selected>SEMI_ANNUAL</option>
+            <option value="ANNUAL">ANNUAL</option>
+            <option value="QUARTERLY">QUARTERLY</option>
+            <option value="MONTHLY">MONTHLY</option>
+            <option value="ZERO">ZERO</option>
+          </select>
+        </label>
+        <label>Day Count
+          <select name="day_count">
+            <option value="30/360 US">30/360 US</option>
+            <option value="30E/360">30E/360</option>
+            <option value="ACT/360">ACT/360</option>
+            <option value="ACT/365F">ACT/365F</option>
+            <option value="ACT/ACT ISDA">ACT/ACT ISDA</option>
+            <option value="ACT/ACT ICMA" selected>ACT/ACT ICMA</option>
+          </select>
+        </label>
+        <label>Business Day Rule
+          <select name="bdc">
+            <option value="UNADJUSTED" selected>UNADJUSTED</option>
+            <option value="FOLLOWING">FOLLOWING</option>
+            <option value="MODIFIED_FOLLOWING">MODIFIED_FOLLOWING</option>
+            <option value="PRECEDING">PRECEDING</option>
+          </select>
+        </label>
+        <label>Calendar
+          <select name="calendar">
+            <option value="WEEKENDS" selected>WEEKENDS</option>
+            <option value="TARGET">TARGET</option>
+          </select>
+        </label>
+        <label>EOM
+          <select name="eom">
+            <option value="false" selected>false</option>
+            <option value="true">true</option>
+          </select>
+        </label>
+        <label>Pricing Mode
+          <select id="mode-select" name="mode">
+            <option value="YIELD" selected>YIELD</option>
+            <option value="PRICE_TO_YIELD">PRICE_TO_YIELD</option>
+            <option value="CURVE">CURVE</option>
+          </select>
+        </label>
+        <label id="lbl-yield">Market Yield (%) <input name="yield_pct" type="number" step="any" value="5.0"></label>
+        <label id="lbl-clean" class="hidden">Clean Price (per 100) <input name="clean_price" type="number" step="any" value="100.0"></label>
+        <label id="lbl-curve" class="hidden">Curve File (data/sample) <input name="curve_file" type="text" value="curve_sample.csv"></label>
+        <label id="lbl-shift" class="hidden">Parallel Shift (bp) <input name="shift_bp" type="number" step="any" value="0.0"></label>
+        <label id="lbl-spread" class="hidden">Spread (bp) <input name="spread_bp" type="number" step="any" value="0.0"></label>
+      </div>
+      <div class="actions">
+        <button class="primary" type="submit">Calculate</button>
+      </div>
+    </form>
+    <div id="price-err" class="error-box"></div>
+    <div id="price-out" class="hidden">
+      <div class="cards" id="price-cards"></div>
+      <h3>Shock Table (per 100)</h3>
+      <div style="overflow-x:auto"><table id="shock-table"></table></div>
+      <h3>Cash Flows &amp; Present Values</h3>
+      <div style="overflow-x:auto"><table id="cf-table"></table></div>
+    </div>
+  </section>
+
+  <section id="tab-batch" class="panel">
+    <div id="dropzone" class="dropzone">
+      <strong>Drop a CSV file here</strong> or click to choose a file (max 20 MB).
+      <input id="batch-file" type="file" accept=".csv,text/csv" class="hidden">
+    </div>
+    <div id="batch-err" class="error-box"></div>
+    <div id="batch-out" class="hidden">
+      <div class="cards" id="batch-cards"></div>
+      <div id="batch-downloads" style="margin:12px 0"></div>
+      <h3>First Rejected Rows</h3>
+      <div style="overflow-x:auto"><table id="rej-table"></table></div>
+    </div>
+  </section>
+
+  <section id="tab-about" class="panel">
+    <h2>About BondForge</h2>
+    <p id="about-summary"></p>
+    <p>Last batch digest: <code id="about-digest">none yet</code></p>
+    <ul>
+      <li><strong>Spring-free by design:</strong> Pure Java 21 engine + JDK <code>com.sun.net.httpserver</code>; zero Spring, zero Node, zero CDN dependencies.</li>
+      <li><strong>QuantLib 1.36 parity:</strong> 320/320 accrued (<code>4.938e-13</code>), 317/320 strict (<code>1e-8</code> price, <code>1e-9</code> YTM, <code>1e-5</code> risk) with 3 proven <code>ZERO | ACT/ACT ICMA</code> exemptions.</li>
+      <li><strong>Determinism:</strong> Bit-identical SHA-256 digest across 1 thread, 8 threads, chunk sizes, and filesystems (<code>StrictMath</code>, <code>Locale.ROOT</code>, future-order chunk collection).</li>
+    </ul>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); };
+  const fmt = (n, d = 6) => (n === null || n === undefined || Number.isNaN(n)) ? "N/A" : Number(n).toFixed(d);
+
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab, .panel").forEach((el) => el.classList.remove("active"));
+      btn.classList.add("active");
+      $("#tab-" + btn.dataset.tab).classList.add("active");
+      if (btn.dataset.tab === "about") refreshAbout();
+    });
+  });
+
+  $("#mode-select").addEventListener("change", (e) => {
+    const m = e.target.value;
+    $("#lbl-yield").classList.toggle("hidden", m !== "YIELD");
+    $("#lbl-clean").classList.toggle("hidden", m !== "PRICE_TO_YIELD");
+    $("#lbl-curve").classList.toggle("hidden", m !== "CURVE");
+    $("#lbl-shift").classList.toggle("hidden", m !== "CURVE");
+    $("#lbl-spread").classList.toggle("hidden", m !== "CURVE");
+  });
+
+  function showErr(el, errObj) {
+    el.style.display = "block";
+    clear(el);
+    const strong = document.createElement("strong");
+    strong.textContent = "[" + (errObj.code || "ERROR") + "]" + (errObj.field ? " (" + errObj.field + ")" : "") + ": ";
+    el.appendChild(strong);
+    el.appendChild(document.createTextNode((errObj.message || "Request failed") + (errObj.suggestion ? " — " + errObj.suggestion : "")));
+  }
+
+  function addCard(parent, k, v) {
+    const c = document.createElement("div");
+    c.className = "card";
+    const kd = document.createElement("div"); kd.className = "k"; kd.textContent = k;
+    const vd = document.createElement("div"); vd.className = "v"; vd.textContent = v;
+    c.append(kd, vd);
+    parent.appendChild(c);
+  }
+
+  function renderTable(table, headers, rows, leftCols = 0) {
+    clear(table);
+    const thead = document.createElement("thead");
+    const trH = document.createElement("tr");
+    headers.forEach((h, i) => {
+      const th = document.createElement("th");
+      if (i < leftCols) th.className = "left";
+      th.textContent = h;
+      trH.appendChild(th);
+    });
+    thead.appendChild(trH);
+    const tbody = document.createElement("tbody");
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      r.forEach((val, i) => {
+        const td = document.createElement("td");
+        if (i < leftCols) td.className = "left";
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.append(thead, tbody);
+  }
+
+  $("#price-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#price-err").style.display = "none";
+    const fd = new FormData(e.target);
+    const mode = fd.get("mode");
+    const payload = {
+      issue: fd.get("issue"),
+      maturity: fd.get("maturity"),
+      settle: fd.get("settle"),
+      face: Number(fd.get("face")),
+      coupon_pct: Number(fd.get("coupon_pct")),
+      freq: fd.get("freq"),
+      day_count: fd.get("day_count"),
+      bdc: fd.get("bdc"),
+      calendar: fd.get("calendar"),
+      eom: fd.get("eom") === "true"
+    };
+    if (mode === "YIELD") payload.yield_pct = Number(fd.get("yield_pct"));
+    else if (mode === "PRICE_TO_YIELD") payload.clean_price = Number(fd.get("clean_price"));
+    else {
+      payload.curve_file = fd.get("curve_file");
+      payload.shift_bp = Number(fd.get("shift_bp"));
+      payload.spread_bp = Number(fd.get("spread_bp"));
+    }
+    try {
+      const res = await fetch("/api/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok) { showErr($("#price-err"), data.error || {}); $("#price-out").classList.add("hidden"); return; }
+      $("#price-out").classList.remove("hidden");
+      const cards = $("#price-cards"); clear(cards);
+      const r = data.risk;
+      const riskLabel = r.effective ? "Effective " : "";
+      addCard(cards, "Clean (per 100)", fmt(data.clean_per_100, 8));
+      addCard(cards, "Dirty (per 100)", fmt(data.dirty_per_100, 8));
+      addCard(cards, "Accrued (per 100)", fmt(data.accrued_per_100, 8));
+      addCard(cards, data.ytm ? "Solved YTM (%)" : "Yield (%)", fmt(data.ytm ? data.ytm.yield_pct : data.yield_pct, 6));
+      addCard(cards, riskLabel + "Mod Duration", fmt(r.modified_duration_years, 6));
+      addCard(cards, riskLabel + "Convexity", fmt(r.convexity_years_squared, 6));
+      addCard(cards, riskLabel + "DV01 (per 100)", fmt(r.dv01_per_100, 6));
+      addCard(cards, "Price Elasticity", r.elasticity_defined ? fmt(r.price_yield_elasticity, 6) : "N/A (y=0)");
+      renderTable($("#shock-table"),
+        ["Shock (bp)", "Full Reprice", "Abs Chg", "Pct Chg%", "Dur Est", "Dur+Conv Est", "D+C Error"],
+        data.shocks.map((s) => [fmt(s.shock_bp, 1), fmt(s.shocked_clean, 6), fmt(s.abs_change, 6), fmt(s.pct_change, 4), fmt(s.dur_est, 6), fmt(s.dur_conv_est, 6), fmt(s.dur_conv_error, 6)]));
+      renderTable($("#cf-table"),
+        ["Period", "Pay Date", "Cash Flow", "Tau", "DF", "PV (per 100)"],
+        data.cash_flows.map((c) => [String(c.period), c.payment_date, fmt(c.cash_flow, 4), fmt(c.tau, 6), fmt(c.df, 8), fmt(c.pv_per_100, 6)]), 2);
+    } catch (err) {
+      showErr($("#price-err"), { code: "NETWORK_ERROR", message: String(err) });
+    }
+  });
+
+  const dz = $("#dropzone"), fi = $("#batch-file");
+  dz.addEventListener("click", () => fi.click());
+  dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+  dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("drag"); if (e.dataTransfer.files[0]) uploadCsv(e.dataTransfer.files[0]); });
+  fi.addEventListener("change", () => { if (fi.files[0]) uploadCsv(fi.files[0]); });
+
+  async function uploadCsv(file) {
+    $("#batch-err").style.display = "none";
+    try {
+      const text = await file.text();
+      const res = await fetch("/api/batch", { method: "POST", headers: { "Content-Type": "text/csv; charset=utf-8" }, body: text });
+      const data = await res.json();
+      if (!res.ok) { showErr($("#batch-err"), data.error || {}); $("#batch-out").classList.add("hidden"); return; }
+      $("#batch-out").classList.remove("hidden");
+      const cards = $("#batch-cards"); clear(cards);
+      addCard(cards, "Total Rows", String(data.total_rows));
+      addCard(cards, "Priced (clean)", String(data.priced_clean));
+      addCard(cards, "Warned", String(data.priced_with_warnings));
+      addCard(cards, "Rejected", String(data.rejected));
+      addCard(cards, "Total Time (ms)", fmt(data.timings_ms.total_ms, 1));
+      addCard(cards, "Digest (16-char)", (data.results_digest || "").slice(0, 16) + "...");
+      const dl = $("#batch-downloads"); clear(dl);
+      [["Download priced_bonds.csv", data.downloads.priced], ["Download rejected_records.csv", data.downloads.rejected]].forEach(([lbl, href]) => {
+        const a = document.createElement("a"); a.className = "btn"; a.href = href; a.textContent = lbl; dl.appendChild(a);
+      });
+      renderTable($("#rej-table"),
+        ["Row", "Bond ID", "Code", "Field", "Message", "Suggestion"],
+        (data.first_rejected || []).map((r) => [String(r.row_number), r.bond_id, r.error_code, r.field, r.message, r.suggestion]), 6);
+    } catch (err) {
+      showErr($("#batch-err"), { code: "UPLOAD_ERROR", message: String(err) });
+    }
+  }
+
+  async function refreshAbout() {
+    try {
+      const res = await fetch("/api/about");
+      const data = await res.json();
+      $("#about-summary").textContent = data.summary || "";
+      $("#about-digest").textContent = data.last_digest || "none yet";
+    } catch (_) {}
+  }
+  refreshAbout();
+})();
+</script>
+</body>
+</html>

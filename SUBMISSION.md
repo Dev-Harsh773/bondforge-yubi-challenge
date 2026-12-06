@@ -48,7 +48,7 @@ Antigravity AI assisted with boilerplate, test scaffolding, and refactoring. Rea
 3. **`30/360 US` & `TARGET` golden bugs (`AI-007`)**: Mapped `30/360 US` to `Thirty360.NASD` before correcting to `Thirty360.USA`, and extended `TARGET.csv` to 1990–2060.
 
 ## 8. Limitations and Cut Items
-No Spring Boot REST API, DB, or UI (cut per `D-035` to keep cold Docker build well below 180 s and prioritize engine correctness, determinism, and throughput). Callable, floating, amortising, and ex-coupon bonds are out of scope.
+No Spring Boot REST API or DB (cut per `D-035` to keep cold Docker build under 180 s). An optional Spring-free HTTP API/UI (`serve`, `com.sun.net.httpserver`) lives on the `ui` branch. Callable, floating, amortising, and ex-coupon bonds are out of scope.
 
 ## 9. Next Steps
 Add array-backed row parsing, a thread-safe schedule cache, and an optional Spring Boot profile (`-Papi`) outside the default image.
