@@ -31,9 +31,11 @@ import com.bondforge.core.schedule.SettlementResolver;
 import com.bondforge.core.solver.SolverStatus;
 import com.bondforge.core.solver.YtmResult;
 import com.bondforge.core.solver.YtmSolver;
+import com.bondforge.selfcheck.GoldenVerifier;
 import com.bondforge.selfcheck.SelfCheck;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -59,6 +61,7 @@ public final class Main {
         try {
             exitCode = switch (cmd) {
                 case "selfcheck" -> SelfCheck.run();
+                case "verify" -> runVerify(args);
                 case "schedule" -> runSchedule(args);
                 case "price" -> runPrice(args);
                 case "batch" -> runBatch(args);
@@ -93,6 +96,14 @@ public final class Main {
         if (exitCode != 0) {
             System.exit(exitCode);
         }
+    }
+
+    private static int runVerify(String[] args) throws IOException {
+        Map<String, String> opts = parseFlags(args, 1);
+        Path golden = Path.of(opts.getOrDefault("golden", "data/golden/golden_prices.csv"));
+        GoldenVerifier.GoldenReport rep = GoldenVerifier.verify(golden);
+        GoldenVerifier.printReport(rep);
+        return rep.allPassed() ? 0 : 1;
     }
 
     private static int runBatch(String[] args) throws IOException {
@@ -136,7 +147,10 @@ public final class Main {
         int n = Integer.parseInt(opts.getOrDefault("n", "50000"));
         long seed = Long.parseLong(opts.getOrDefault("seed", "42"));
         double invalidRate = Double.parseDouble(opts.getOrDefault("invalid-rate", "0.02"));
-        DataGenerator.generate(Path.of(outPath), n, seed, invalidRate);
+        LocalDate curveDate = opts.containsKey("curve-date")
+                ? LocalDate.parse(opts.get("curve-date"))
+                : LocalDate.of(2025, 1, 15);
+        DataGenerator.generate(Path.of(outPath), n, seed, invalidRate, curveDate);
         System.out.printf(Locale.ROOT, "Generated %d rows (seed=%d, invalidRate=%.4f) -> %s%n",
                 n, seed, invalidRate, outPath);
         return 0;
@@ -311,7 +325,121 @@ public final class Main {
             return 0;
         }
 
-        throw new IllegalArgumentException("Unknown bench target: " + target + " (expected schedule or price)");
+        if ("all".equals(target)) {
+            runBenchLatency();
+            runBenchThreadsAndScaling();
+            return 0;
+        }
+        throw new IllegalArgumentException("Unknown bench target: " + target + " (expected schedule, price, or all)");
+    }
+
+    private static void runBenchLatency() {
+        ScheduleSpec spec = ScheduleSpec.builder(LocalDate.of(2020, 1, 15), LocalDate.of(2030, 1, 15))
+                .frequency(Frequency.SEMI_ANNUAL)
+                .dayCount(DayCountRegistry.defaultRegistry().get("ACT/ACT ICMA"))
+                .businessDayConvention(BusinessDayConvention.MODIFIED_FOLLOWING)
+                .calendar(CalendarRegistry.defaultRegistry().get("US_SAMPLE"))
+                .eom(true)
+                .faceValue(1000.0)
+                .couponRate(0.05)
+                .build();
+        List<CashFlow> sched = ScheduleGenerator.generate(spec);
+        LocalDate settle = LocalDate.of(2020, 4, 15);
+        double cleanTarget = YieldPricer.price(spec, sched, settle, 0.055).cleanPer100();
+
+        int warmup = 10_000;
+        int samples = 20_000;
+        long[] schedNs = new long[samples];
+        long[] priceNs = new long[samples];
+        long[] ytmNs = new long[samples];
+        double sink = 0;
+
+        for (int i = 0; i < warmup; i++) {
+            sink += ScheduleGenerator.generate(spec).size();
+            sink += YieldPricer.price(spec, sched, settle, 0.055).cleanPer100();
+            sink += YtmSolver.solve(spec, sched, settle, cleanTarget).yieldDecimal();
+        }
+        for (int i = 0; i < samples; i++) {
+            long t0 = System.nanoTime();
+            sink += ScheduleGenerator.generate(spec).size();
+            long t1 = System.nanoTime();
+            sink += YieldPricer.price(spec, sched, settle, 0.055).cleanPer100();
+            long t2 = System.nanoTime();
+            sink += YtmSolver.solve(spec, sched, settle, cleanTarget).yieldDecimal();
+            long t3 = System.nanoTime();
+            schedNs[i] = t1 - t0;
+            priceNs[i] = t2 - t1;
+            ytmNs[i] = t3 - t2;
+        }
+        printPercentiles("schedule", schedNs);
+        printPercentiles("price", priceNs);
+        printPercentiles("ytm", ytmNs);
+        if (sink == Double.NEGATIVE_INFINITY) {
+            System.out.println(sink);
+        }
+    }
+
+    private static void printPercentiles(String name, long[] ns) {
+        java.util.Arrays.sort(ns);
+        int n = ns.length;
+        System.out.printf(Locale.ROOT, "Latency[%s] (us): p50=%.3f p95=%.3f p99=%.3f%n",
+                name, ns[n / 2] / 1000.0, ns[(int) (n * 0.95)] / 1000.0, ns[(int) (n * 0.99)] / 1000.0);
+    }
+
+    private static void runBenchThreadsAndScaling() {
+        try {
+            Path tmp = Files.createTempDirectory("bf_bench_");
+            Path f50 = tmp.resolve("s50k.csv");
+            Path curve = Path.of("data/sample/curve_sample.csv");
+            DataGenerator.generate(f50, 50_000, 42L, 0.02);
+
+            String baseDigest = null;
+            for (int t : new int[]{1, 2, 4, 8}) {
+                BatchResult r = BatchRunner.run(new BatchConfig(
+                        f50, curve, null, tmp.resolve("t" + t), null, t, 8192, false, 0.0));
+                if (baseDigest == null) {
+                    baseDigest = r.resultsDigest();
+                } else if (!baseDigest.equals(r.resultsDigest())) {
+                    throw new IllegalStateException("Digest mismatch at threads=" + t);
+                }
+                double ms = r.totalNs() / 1_000_000.0;
+                System.out.printf(Locale.ROOT, "Threads[%d] 50k: total_ms=%.1f rows_per_sec=%.0f price_ms=%.1f write_ms=%.1f%n",
+                        t, ms, 50_000.0 / (ms / 1000.0), r.priceNs() / 1e6, r.writeNs() / 1e6);
+            }
+
+            int maxT = BatchConfig.defaultThreads();
+            Path f100 = tmp.resolve("s100k.csv");
+            DataGenerator.generate(f100, 100_000, 42L, 0.02);
+            BatchResult r100 = BatchRunner.run(new BatchConfig(
+                    f100, curve, null, tmp.resolve("out100"), null, maxT, 8192, false, 0.0));
+            System.out.printf(Locale.ROOT,
+                    "Scale[100k, T=%d]: total_ms=%.1f (%.0f rows/s) parse=%.1f validate=%.1f price=%.1f write=%.1f heap_mb=%.1f%n",
+                    maxT, r100.totalNs() / 1e6, 100_000.0 / (r100.totalNs() / 1e9),
+                    r100.parseNs() / 1e6, r100.validateNs() / 1e6, r100.priceNs() / 1e6, r100.writeNs() / 1e6,
+                    peakHeapMb());
+
+            Path f1m = tmp.resolve("s1m.csv");
+            DataGenerator.generate(f1m, 1_000_000, 42L, 0.02);
+            BatchResult r1m = BatchRunner.run(new BatchConfig(
+                    f1m, curve, null, tmp.resolve("out1m"), null, maxT, 8192, false, 0.0));
+            System.out.printf(Locale.ROOT,
+                    "Scale[1M,   T=%d]: total_ms=%.1f (%.0f rows/s) parse=%.1f validate=%.1f price=%.1f write=%.1f heap_mb=%.1f%n",
+                    maxT, r1m.totalNs() / 1e6, 1_000_000.0 / (r1m.totalNs() / 1e9),
+                    r1m.parseNs() / 1e6, r1m.validateNs() / 1e6, r1m.priceNs() / 1e6, r1m.writeNs() / 1e6,
+                    peakHeapMb());
+        } catch (IOException ex) {
+            throw new IllegalStateException("Benchmark failed", ex);
+        }
+    }
+
+    private static double peakHeapMb() {
+        long max = 0;
+        for (java.lang.management.MemoryPoolMXBean pool : java.lang.management.ManagementFactory.getMemoryPoolMXBeans()) {
+            if (pool.getType() == java.lang.management.MemoryType.HEAP && pool.getPeakUsage() != null) {
+                max += pool.getPeakUsage().getUsed();
+            }
+        }
+        return max / (1024.0 * 1024.0);
     }
 
     private static int runSchedule(String[] args) {

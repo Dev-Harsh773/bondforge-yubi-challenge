@@ -53,7 +53,9 @@ public final class ScheduleGenerator {
         LocalDate[] paymentDates = new LocalDate[n + 1];
         LocalDate[] accrualDates = new LocalDate[n + 1];
         paymentDates[0] = spec.issueDate();
-        accrualDates[0] = spec.issueDate();
+        LocalDate adjIssue = spec.adjustedAccrual()
+                ? spec.businessDayConvention().adjust(spec.issueDate(), spec.calendar())
+                : spec.issueDate();
 
         for (int i = 1; i <= n; i++) {
             LocalDate unadj = unadjustedDates.get(i);
@@ -61,6 +63,7 @@ public final class ScheduleGenerator {
             paymentDates[i] = adj;
             accrualDates[i] = spec.adjustedAccrual() ? adj : unadj;
         }
+        accrualDates[0] = adjIssue.isBefore(accrualDates[1]) ? adjIssue : spec.issueDate();
 
         List<CashFlow> flows = new ArrayList<>(n);
         for (int i = 1; i <= n; i++) {

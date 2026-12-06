@@ -27,6 +27,7 @@ import java.util.TreeMap;
 public final class ResultWriter implements Closeable {
 
     private final Path outDir;
+    private final BufferedWriter pricedWriter;
     private final CSVPrinter pricedPrinter;
     private final CSVPrinter rejectedPrinter;
     private final CSVPrinter warningsPrinter;
@@ -44,7 +45,8 @@ public final class ResultWriter implements Closeable {
         Files.createDirectories(outDir);
 
         CSVFormat fmt = CSVFormat.DEFAULT.builder().setRecordSeparator("\n").build();
-        this.pricedPrinter = new CSVPrinter(newWriter(outDir.resolve("priced_bonds.csv")), fmt);
+        this.pricedWriter = newWriter(outDir.resolve("priced_bonds.csv"));
+        this.pricedPrinter = new CSVPrinter(this.pricedWriter, fmt);
         this.rejectedPrinter = new CSVPrinter(newWriter(outDir.resolve("rejected_records.csv")), fmt);
         this.warningsPrinter = new CSVPrinter(newWriter(outDir.resolve("warnings.csv")), fmt);
 
@@ -99,47 +101,62 @@ public final class ResultWriter implements Closeable {
                     pricedWithWarnings++;
                 }
                 PriceResult pr = row.priceResult();
-                RiskMetrics rm = row.riskMetrics();
-                List<ShockRow> shocks = row.shockRows();
                 totalDirtyCurrency += pr.dirtyCurrency();
 
-                String yieldPctStr = Double.isNaN(pr.yieldUsed()) ? "" : round(pr.yieldUsed() * 100.0, 10);
-                String solvedYtmStr = Double.isNaN(row.solvedYtmDecimal()) ? "" : round(row.solvedYtmDecimal() * 100.0, 10);
-                String macStr = Double.isNaN(rm.macaulayDurationYears()) ? "" : round(rm.macaulayDurationYears(), 8);
-                String elastStr = rm.priceYieldElasticity().defined()
-                        ? round(rm.priceYieldElasticity().value(), 8)
-                        : "";
-
-                pricedPrinter.printRecord(
-                        row.rowNumber(),
-                        guardCsv(row.bondId()),
-                        guardCsv(row.isin()),
-                        row.validatedRow().pricingMode().name(),
-                        pr.settlementDate().toString(),
-                        round(row.validatedRow().spec().faceValue(), 2),
-                        round(row.validatedRow().spec().couponRate() * 100.0, 10),
-                        yieldPctStr,
-                        solvedYtmStr,
-                        round(pr.cleanPer100(), 8),
-                        round(pr.accruedPer100(), 8),
-                        round(pr.dirtyPer100(), 8),
-                        round(pr.cleanCurrency(), 2),
-                        round(pr.accruedCurrency(), 2),
-                        round(pr.dirtyCurrency(), 2),
-                        macStr,
-                        round(rm.modifiedDurationYears(), 8),
-                        round(rm.convexityYearsSquared(), 8),
-                        round(rm.dv01Per100(), 8),
-                        round(rm.dv01Currency(), 2),
-                        elastStr,
-                        round(shocks.get(0).shockedCleanPer100(), 8),
-                        round(shocks.get(1).shockedCleanPer100(), 8),
-                        round(shocks.get(2).shockedCleanPer100(), 8),
-                        round(shocks.get(3).shockedCleanPer100(), 8),
-                        row.warnings().size()
-                );
+                if (row.formattedPricedLine() != null) {
+                    pricedWriter.write(row.formattedPricedLine());
+                    pricedWriter.write('\n');
+                } else {
+                    pricedPrinter.printRecord((Object[]) buildPricedFields(row));
+                }
             }
         }
+    }
+
+    public static String formatPricedLine(RowResult row) {
+        return CSVFormat.DEFAULT.builder().setRecordSeparator("").build().format((Object[]) buildPricedFields(row));
+    }
+
+    private static String[] buildPricedFields(RowResult row) {
+        PriceResult pr = row.priceResult();
+        RiskMetrics rm = row.riskMetrics();
+        List<ShockRow> shocks = row.shockRows();
+
+        String yieldPctStr = Double.isNaN(pr.yieldUsed()) ? "" : round(pr.yieldUsed() * 100.0, 10);
+        String solvedYtmStr = Double.isNaN(row.solvedYtmDecimal()) ? "" : round(row.solvedYtmDecimal() * 100.0, 10);
+        String macStr = Double.isNaN(rm.macaulayDurationYears()) ? "" : round(rm.macaulayDurationYears(), 8);
+        String elastStr = rm.priceYieldElasticity().defined()
+                ? round(rm.priceYieldElasticity().value(), 8)
+                : "";
+
+        return new String[]{
+                Long.toString(row.rowNumber()),
+                guardCsv(row.bondId()),
+                guardCsv(row.isin()),
+                row.validatedRow().pricingMode().name(),
+                pr.settlementDate().toString(),
+                round(row.validatedRow().spec().faceValue(), 2),
+                round(row.validatedRow().spec().couponRate() * 100.0, 10),
+                yieldPctStr,
+                solvedYtmStr,
+                round(pr.cleanPer100(), 8),
+                round(pr.accruedPer100(), 8),
+                round(pr.dirtyPer100(), 8),
+                round(pr.cleanCurrency(), 2),
+                round(pr.accruedCurrency(), 2),
+                round(pr.dirtyCurrency(), 2),
+                macStr,
+                round(rm.modifiedDurationYears(), 8),
+                round(rm.convexityYearsSquared(), 8),
+                round(rm.dv01Per100(), 8),
+                round(rm.dv01Currency(), 2),
+                elastStr,
+                round(shocks.get(0).shockedCleanPer100(), 8),
+                round(shocks.get(1).shockedCleanPer100(), 8),
+                round(shocks.get(2).shockedCleanPer100(), 8),
+                round(shocks.get(3).shockedCleanPer100(), 8),
+                Integer.toString(row.warnings().size())
+        };
     }
 
     public void writeSummaries() throws IOException {
@@ -224,7 +241,7 @@ public final class ResultWriter implements Closeable {
     }
 
     private static BufferedWriter newWriter(Path p) throws IOException {
-        return Files.newBufferedWriter(p, StandardCharsets.UTF_8);
+        return new BufferedWriter(Files.newBufferedWriter(p, StandardCharsets.UTF_8), 65536);
     }
 
     private static String mapToJson(Map<String, Long> map) {

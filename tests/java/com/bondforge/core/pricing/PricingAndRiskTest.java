@@ -311,6 +311,8 @@ class PricingAndRiskTest {
         Frequency[] freqs = {Frequency.ANNUAL, Frequency.SEMI_ANNUAL, Frequency.QUARTERLY, Frequency.MONTHLY, Frequency.ZERO};
 
         double maxAbsErr = 0.0;
+        long fastNs = 0L;
+        long bdNs = 0L;
         for (int i = 0; i < 250; i++) {
             LocalDate issue = LocalDate.of(2018 + rng.nextInt(5), 1 + rng.nextInt(12), 1 + rng.nextInt(28));
             int years = 1 + rng.nextInt(20);
@@ -329,15 +331,23 @@ class PricingAndRiskTest {
             List<CashFlow> schedule = ScheduleGenerator.generate(spec);
             LocalDate settle = issue.plusDays(rng.nextInt(years * 180));
 
+            long t0 = System.nanoTime();
             PriceResult fast = YieldPricer.price(spec, schedule, settle, y);
+            long t1 = System.nanoTime();
             BigDecimal ref = BigDecimalReferencePricer.dirtyPer100(spec, schedule, settle, y, 1);
+            long t2 = System.nanoTime();
+            fastNs += (t1 - t0);
+            bdNs += (t2 - t1);
+
             double err = Math.abs(fast.dirtyPer100() - ref.doubleValue());
             if (err > maxAbsErr) {
                 maxAbsErr = err;
             }
             assertTrue(err < 1e-10, "Case " + i + " err=" + err);
         }
-        System.out.printf(java.util.Locale.ROOT, "BigDecimalParity[250 cases]: max_abs_err=%.3e%n", maxAbsErr);
+        System.out.printf(java.util.Locale.ROOT,
+                "BigDecimalParity[250 cases]: max_abs_err=%.3e fast_ms=%.2f bd_ms=%.2f speedup=%.1fx%n",
+                maxAbsErr, fastNs / 1e6, bdNs / 1e6, (double) bdNs / Math.max(1L, fastNs));
     }
 
     @ParameterizedTest

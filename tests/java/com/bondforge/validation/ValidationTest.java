@@ -90,11 +90,23 @@ class ValidationTest {
         assertEquals("INVALID_PRICE", r2.errors().get(0).code());
 
         YieldCurve curve = YieldCurve.loadCsv(Path.of("data/sample/curve_sample.csv"));
-        Map<String, String> curveMismatch = validRow();
-        curveMismatch.put("pricing_mode", "CURVE");
-        curveMismatch.put("settlement_date", "2024-06-15");
-        RowValidator.Outcome r3 = RowValidator.validate(1L, "raw", curveMismatch, Map.of(), CFG, CAL, DC, false, curve);
+        Map<String, String> curveMismatchBefore = validRow();
+        curveMismatchBefore.put("pricing_mode", "CURVE");
+        curveMismatchBefore.put("settlement_date", "2024-06-15");
+        RowValidator.Outcome r3 = RowValidator.validate(1L, "raw", curveMismatchBefore, Map.of(), CFG, CAL, DC, false, curve);
         assertEquals("CURVE_DATE_MISMATCH", r3.errors().get(0).code());
+
+        Map<String, String> curveMismatchStale = validRow();
+        curveMismatchStale.put("pricing_mode", "CURVE");
+        curveMismatchStale.put("settlement_date", "2025-02-01");
+        RowValidator.Outcome r4 = RowValidator.validate(1L, "raw", curveMismatchStale, Map.of(), CFG, CAL, DC, false, curve);
+        assertEquals("CURVE_DATE_MISMATCH", r4.errors().get(0).code());
+
+        Map<String, String> curveWithinWindow = validRow();
+        curveWithinWindow.put("pricing_mode", "CURVE");
+        curveWithinWindow.put("settlement_date", "2025-01-20");
+        RowValidator.Outcome r5 = RowValidator.validate(1L, "raw", curveWithinWindow, Map.of(), CFG, CAL, DC, false, curve);
+        assertFalse(r5.isRejected());
     }
 
     @Test

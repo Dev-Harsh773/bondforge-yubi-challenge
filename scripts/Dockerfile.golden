@@ -1,0 +1,8 @@
+FROM python:3.12.8-slim
+WORKDIR /work
+
+COPY scripts/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY scripts/gen_golden.py .
+ENTRYPOINT ["python", "gen_golden.py"]

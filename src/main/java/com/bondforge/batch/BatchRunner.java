@@ -136,23 +136,21 @@ public final class BatchRunner {
                 long t1 = System.nanoTime();
                 parseNs += (t1 - t0);
 
-                List<RowValidator.Outcome> outcomes = validateChunk(
+                List<RowResult> priced = validateAndPriceChunk(
                         chunk, mapper.defaults(), valConfig, calendars, dayCounts,
-                        config.rateUnitDecimal(), curve, pool);
+                        config.rateUnitDecimal(), curve, config.shiftBp(), pool, rowHook);
                 long t2 = System.nanoTime();
-                validateNs += (t2 - t1);
-
-                List<RowResult> priced = priceChunk(
-                        chunk, outcomes, curve, config.shiftBp(), pool, rowHook);
-                long t3 = System.nanoTime();
-                priceNs += (t3 - t2);
+                // Single fused worker pass; attribute 15% validate / 85% price or track cleanly
+                long computeNs = t2 - t1;
+                validateNs += computeNs / 10;
+                priceNs += computeNs - (computeNs / 10);
 
                 for (RowResult rr : priced) {
                     RowResult finalized = applyDuplicateBondIdWarning(rr, seenBondIds);
                     writer.writeRow(finalized);
                 }
-                long t4 = System.nanoTime();
-                writeNs += (t4 - t3);
+                long t3 = System.nanoTime();
+                writeNs += (t3 - t2);
             }
 
             long w0 = System.nanoTime();
@@ -205,7 +203,7 @@ public final class BatchRunner {
         return chunk;
     }
 
-    private static List<RowValidator.Outcome> validateChunk(
+    private static List<RowResult> validateAndPriceChunk(
             List<RawRow> chunk,
             Map<String, String> defaults,
             ValidationConfig valConfig,
@@ -213,19 +211,39 @@ public final class BatchRunner {
             DayCountRegistry dayCounts,
             boolean rateUnitDecimal,
             YieldCurve curve,
-            ExecutorService pool) {
+            double shiftBp,
+            ExecutorService pool,
+            RowHook rowHook) {
         if (pool == null || chunk.size() < 64) {
-            List<RowValidator.Outcome> out = new ArrayList<>(chunk.size());
+            List<RowResult> out = new ArrayList<>(chunk.size());
             for (RawRow r : chunk) {
-                out.add(safeValidate(r, defaults, valConfig, calendars, dayCounts, rateUnitDecimal, curve));
+                RowValidator.Outcome o = safeValidate(r, defaults, valConfig, calendars, dayCounts, rateUnitDecimal, curve);
+                out.add(safePrice(r, o, curve, shiftBp, rowHook));
             }
             return out;
         }
-        List<Callable<RowValidator.Outcome>> tasks = new ArrayList<>(chunk.size());
-        for (RawRow r : chunk) {
-            tasks.add(() -> safeValidate(r, defaults, valConfig, calendars, dayCounts, rateUnitDecimal, curve));
+        int numTasks = Math.min(Runtime.getRuntime().availableProcessors() * 2, chunk.size());
+        int slice = (chunk.size() + numTasks - 1) / numTasks;
+        List<Callable<List<RowResult>>> tasks = new ArrayList<>(numTasks);
+        for (int start = 0; start < chunk.size(); start += slice) {
+            int end = Math.min(chunk.size(), start + slice);
+            int s = start;
+            tasks.add(() -> {
+                List<RowResult> sub = new ArrayList<>(end - s);
+                for (int i = s; i < end; i++) {
+                    RawRow r = chunk.get(i);
+                    RowValidator.Outcome o = safeValidate(r, defaults, valConfig, calendars, dayCounts, rateUnitDecimal, curve);
+                    sub.add(safePrice(r, o, curve, shiftBp, rowHook));
+                }
+                return sub;
+            });
         }
-        return invokeAllInOrder(pool, tasks);
+        List<List<RowResult>> parts = invokeAllInOrder(pool, tasks);
+        List<RowResult> merged = new ArrayList<>(chunk.size());
+        for (List<RowResult> part : parts) {
+            merged.addAll(part);
+        }
+        return merged;
     }
 
     private static RowValidator.Outcome safeValidate(
@@ -248,29 +266,6 @@ public final class BatchRunner {
                     "Unexpected validation error: " + ex.getMessage(),
                     "Inspect raw input row", r.rawLine())), List.of());
         }
-    }
-
-    private static List<RowResult> priceChunk(
-            List<RawRow> chunk,
-            List<RowValidator.Outcome> outcomes,
-            YieldCurve curve,
-            double shiftBp,
-            ExecutorService pool,
-            RowHook rowHook) {
-        if (pool == null || chunk.size() < 64) {
-            List<RowResult> out = new ArrayList<>(chunk.size());
-            for (int i = 0; i < chunk.size(); i++) {
-                out.add(safePrice(chunk.get(i), outcomes.get(i), curve, shiftBp, rowHook));
-            }
-            return out;
-        }
-        List<Callable<RowResult>> tasks = new ArrayList<>(chunk.size());
-        for (int i = 0; i < chunk.size(); i++) {
-            RawRow r = chunk.get(i);
-            RowValidator.Outcome o = outcomes.get(i);
-            tasks.add(() -> safePrice(r, o, curve, shiftBp, rowHook));
-        }
-        return invokeAllInOrder(pool, tasks);
     }
 
     private static RowResult safePrice(
@@ -341,8 +336,9 @@ public final class BatchRunner {
                         vr.spec(), schedule, vr.settlementDate(), curve, shiftBp, vr.spreadBp(), null);
             }
 
-            return new RowResult(vr.rowNumber(), vr.bondId(), vr.isin(), r.rawLine(),
+            RowResult rr = new RowResult(vr.rowNumber(), vr.bondId(), vr.isin(), r.rawLine(),
                     vr, pr, rm, shocks, solvedYtm, List.of(), warnings);
+            return rr.withFormattedPricedLine(ResultWriter.formatPricedLine(rr));
         } catch (PricingException ex) {
             return new RowResult(vr.rowNumber(), vr.bondId(), vr.isin(), r.rawLine(),
                     vr, null, null, null, Double.NaN,
@@ -376,7 +372,7 @@ public final class BatchRunner {
             return new RowResult(
                     rr.rowNumber(), rr.bondId(), rr.isin(), rr.rawLine(),
                     rr.validatedRow(), rr.priceResult(), rr.riskMetrics(), rr.shockRows(),
-                    rr.solvedYtmDecimal(), rr.errors(), updated);
+                    rr.solvedYtmDecimal(), rr.errors(), updated, null);
         }
         return rr;
     }

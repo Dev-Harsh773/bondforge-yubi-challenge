@@ -69,6 +69,12 @@ public final class SelfCheck {
                     nThreads, 2048, false, 0.0));
 
             boolean ok = verifyInvariants(sampleRes, stress1, stressN, stressChunk, seed);
+            Path goldenPath = Path.of("data", "golden", "golden_prices.csv");
+            if (Files.isRegularFile(goldenPath)) {
+                GoldenVerifier.GoldenReport golden = GoldenVerifier.verify(goldenPath);
+                GoldenVerifier.printReport(golden);
+                ok &= golden.allPassed();
+            }
             System.out.println(ok ? "SELFCHECK PASS" : "SELFCHECK FAIL");
             return ok ? 0 : 1;
         } catch (Exception ex) {

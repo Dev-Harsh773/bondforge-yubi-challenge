@@ -31,6 +31,11 @@ public final class DataGenerator {
     }
 
     public static void generate(Path outFile, int count, long seed, double invalidRate) throws IOException {
+        generate(outFile, count, seed, invalidRate, LocalDate.of(2025, 1, 15));
+    }
+
+    public static void generate(
+            Path outFile, int count, long seed, double invalidRate, LocalDate curveDate) throws IOException {
         if (count < 1) {
             throw new IllegalArgumentException("count must be >= 1");
         }
@@ -58,15 +63,16 @@ public final class DataGenerator {
                 String bondId = String.format(Locale.ROOT, "GEN-%06d", i);
                 boolean makeInvalid = rng.nextDouble() < invalidRate;
                 if (makeInvalid) {
-                    writeInvalidRow(csv, i, bondId, rng);
+                    writeInvalidRow(csv, i, bondId, curveDate);
                 } else {
-                    writeValidOrWarnRow(csv, i, bondId, rng);
+                    writeValidOrWarnRow(csv, i, bondId, rng, curveDate);
                 }
             }
         }
     }
 
-    private static void writeValidOrWarnRow(CSVPrinter csv, int i, String bondId, Random rng) throws IOException {
+    private static void writeValidOrWarnRow(
+            CSVPrinter csv, int i, String bondId, Random rng, LocalDate curveDate) throws IOException {
         String isin = (i % 100 == 17) ? "US0378331000" : ""; // 1% invalid ISIN warning
         if (i % 250 == 42 && i > 250) {
             bondId = String.format(Locale.ROOT, "GEN-%06d", i - 250); // occasional duplicate ID warning
@@ -150,6 +156,17 @@ public final class DataGenerator {
         } else {
             mode = "CURVE";
             spreadStr = String.format(Locale.ROOT, "%.2f", rng.nextDouble() * 150.0);
+            // Keep CURVE-mode settlement inside [curveDate, curveDate + 5]
+            LocalDate curveSettle = curveDate.plusDays(rng.nextInt(6));
+            if (issue.isAfter(curveDate)) {
+                issue = curveDate.minusYears(1);
+            }
+            if (!maturity.isAfter(curveSettle)) {
+                maturity = curveSettle.plusYears(2);
+            }
+            settleStr = curveSettle.toString();
+            tradeStr = "";
+            lagStr = "";
         }
 
         csv.printRecord(
@@ -163,8 +180,8 @@ public final class DataGenerator {
         );
     }
 
-    private static void writeInvalidRow(CSVPrinter csv, int i, String bondId, Random rng) throws IOException {
-        int kind = i % 10;
+    private static void writeInvalidRow(CSVPrinter csv, int i, String bondId, LocalDate curveDate) throws IOException {
+        int kind = i % 11;
         String face = "1000.00";
         String coupon = "5.00";
         String issue = "2022-01-15";
@@ -189,6 +206,11 @@ public final class DataGenerator {
             case 6 -> dc = "ACT/999";
             case 7 -> cal = "MARS_CAL";
             case 8 -> yld = "-250.00";
+            case 9 -> {
+                mode = "CURVE";
+                yld = "";
+                settle = curveDate.plusDays(30).toString();
+            }
             default -> {
                 mode = "PRICE_TO_YIELD";
                 yld = "";

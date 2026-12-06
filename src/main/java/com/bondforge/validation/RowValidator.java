@@ -189,10 +189,12 @@ public final class RowValidator {
                 errors.add(issue(rowNumber, bondId, "pricing_mode", "CURVE_DATE_MISMATCH",
                         "Row requests CURVE pricing mode but no --curve file was supplied",
                         "Pass --curve <file> on the CLI", rawLine));
-            } else if (settlementDate != null && settlementDate.isBefore(curve.curveDate())) {
+            } else if (settlementDate != null && (settlementDate.isBefore(curve.curveDate())
+                    || settlementDate.isAfter(curve.curveDate().plusDays(config.curveMaxAgeDays())))) {
                 errors.add(issue(rowNumber, bondId, "curve_date", "CURVE_DATE_MISMATCH",
-                        "Curve date (" + curve.curveDate() + ") is after settlement date (" + settlementDate + ")",
-                        "Provide a curve on or before settlement date", rawLine));
+                        "Settlement date (" + settlementDate + ") is outside curve window ["
+                                + curve.curveDate() + ", " + curve.curveDate().plusDays(config.curveMaxAgeDays()) + "]",
+                        "Provide a curve within " + config.curveMaxAgeDays() + " days on or before settlement date", rawLine));
             }
         }
 
