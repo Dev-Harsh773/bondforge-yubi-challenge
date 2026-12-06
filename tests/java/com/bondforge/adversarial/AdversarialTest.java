@@ -330,4 +330,38 @@ class AdversarialTest {
         // 2020-09-05 snapped to EOM 2020-09-30 (Wednesday)
         assertEquals(LocalDate.of(2020, 9, 30), sched.get(0).paymentDate());
     }
+
+    @Test
+    void firstPeriodAdjustedStartMinusAccruedPreservesAdditivity() {
+        // 2020-02-29 is Saturday; PRECEDING adjusts periodStart to 2020-02-28 < settle (2020-02-29).
+        // Under 30/360 US: DC(2020-02-28, 2021-02-26) = 358/360, DC(2020-02-28, 2020-02-29) = 1/360 => rem = 357/360.
+        ScheduleSpec spec = ScheduleSpec.builder(LocalDate.of(2020, 2, 29), LocalDate.of(2025, 2, 28))
+                .frequency(Frequency.ANNUAL)
+                .dayCount(DC.get("30/360 US"))
+                .businessDayConvention(BusinessDayConvention.PRECEDING)
+                .couponRate(0.023505)
+                .faceValue(100.0)
+                .build();
+        List<CashFlow> sched = ScheduleGenerator.generate(spec);
+        PriceResult pr = YieldPricer.price(spec, sched, LocalDate.of(2020, 2, 29), 0.008933);
+        assertEquals(357.0 / 360.0, pr.cashFlowPvs().get(0).tauPeriods(), 1e-12);
+    }
+
+    @Test
+    void garbageBinaryBytesThrowsCodedEncodingError() throws IOException {
+        Path bin = tempDir.resolve("garbage.bin");
+        Files.write(bin, new byte[]{0x00, (byte) 0xff, (byte) 0xfe, (byte) 0xfd, (byte) 0x89, 0x50, 0x4e, 0x47});
+        FileValidationException ex = assertThrows(FileValidationException.class, () ->
+                BatchRunner.run(new BatchConfig(bin, null, null, tempDir.resolve("bin_out"), null, 1, 100, false, 0.0)));
+        assertEquals("UNREADABLE_OR_INVALID_ENCODING", ex.code());
+    }
+
+    @Test
+    void truncatedCsvThrowsCodedMissingColumnsError() throws IOException {
+        Path trunc = tempDir.resolve("truncated.csv");
+        Files.writeString(trunc, "bond_id,face_value,coupon_rate_pct,issue_date\nB1,1000", StandardCharsets.UTF_8);
+        FileValidationException ex = assertThrows(FileValidationException.class, () ->
+                BatchRunner.run(new BatchConfig(trunc, null, null, tempDir.resolve("trunc_out"), null, 1, 100, false, 0.0)));
+        assertEquals("MISSING_REQUIRED_COLUMNS", ex.code());
+    }
 }

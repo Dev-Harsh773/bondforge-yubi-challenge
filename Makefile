@@ -7,7 +7,7 @@ build:
 	docker build -t $(IMAGE_NAME) .
 
 test:
-	docker build --target builder -t $(TEST_IMAGE_NAME) .
+	docker build --target test-builder -t $(TEST_IMAGE_NAME) .
 	docker run --rm $(TEST_IMAGE_NAME) mvn -q test
 
 run: build

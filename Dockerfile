@@ -2,13 +2,14 @@ FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
 WORKDIR /build
 
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
-
 COPY src ./src
+RUN mvn -B -q package -DskipTests
+
+FROM builder AS test-builder
 COPY tests ./tests
 COPY data ./data
 COPY config ./config
-RUN mvn -B -q package -Dtest=SelfCheckTest
+RUN mvn -B -q test-compile -Dtest=SelfCheckTest surefire:test
 
 FROM eclipse-temurin:21.0.6_7-jre-alpine AS runtime
 WORKDIR /app

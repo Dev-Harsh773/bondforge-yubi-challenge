@@ -39,12 +39,10 @@ public final class GoldenVerifier {
     public static final double YTM_DEC_ABS_TOL = 1e-9;
     public static final double RISK_REL_TOL = 1e-5;
 
-    // Proven Category 3 QuantLib-detail exemptions (all other 309/320 cases use strict tolerances above):
-    // 1. ZERO + ACT/ACT ICMA: ql.ZeroCouponBond lacks issue_date, so QuantLib ActualActual(ISMA) walks 1y backward from maturity.
+    // Proven Category 3 QuantLib-detail exemptions (all other 317/320 cases use strict tolerances above):
+    // ZERO + ACT/ACT ICMA: ql.ZeroCouponBond lacks issue_date, so QuantLib ActualActual(ISMA) walks 1y backward from maturity.
+    // FixedRateBond with issue_date reproduces BondForge to <1e-8 (see scripts/prove_zero_icma.py).
     private static final java.util.Set<String> ZERO_ICMA_EXEMPT = java.util.Set.of("GLD-0029", "GLD-0119", "GLD-0269");
-    // 2. ANNUAL + 30/360 US + 2020-02-29 (Sat) adjusted start (2020-02-28 < settle): QuantLib CashFlows::npv subtracts accrual from curStart (357/360) vs direct DC(settle, pay1) (356/360).
-    private static final java.util.Set<String> LEAP_30_360_EXEMPT = java.util.Set.of(
-            "GLD-0030", "GLD-0060", "GLD-0090", "GLD-0150", "GLD-0180", "GLD-0240", "GLD-0270", "GLD-0300");
 
     public record GoldenReport(
             int totalCases,
@@ -147,9 +145,6 @@ public final class GoldenVerifier {
                 if (ZERO_ICMA_EXEMPT.contains(id)) {
                     caseOk = dAcc <= PRICE_ABS_TOL && dClean <= 1e-3 && dDirty <= 1e-3
                             && dYtm <= 1e-5 && rMod <= 3e-4 && rConv <= 3e-4;
-                } else if (LEAP_30_360_EXEMPT.contains(id)) {
-                    caseOk = dAcc <= PRICE_ABS_TOL && dClean <= 5e-2 && dDirty <= 5e-2
-                            && dYtm <= 2e-4 && rMod <= 3e-3 && rConv <= 3e-3;
                 } else {
                     caseOk = dAcc <= PRICE_ABS_TOL
                             && dClean <= PRICE_ABS_TOL

@@ -160,6 +160,20 @@ public final class BatchRunner {
             pricedWithWarnings = writer.pricedWithWarnings();
             rejected = writer.rejected();
             writeNs += (System.nanoTime() - w0);
+        } catch (java.nio.charset.CharacterCodingException ex) {
+            throw new FileValidationException("UNREADABLE_OR_INVALID_ENCODING",
+                    "Input file is not valid UTF-8 (" + ex.getMessage() + "). Suggestion: Re-save the CSV as UTF-8.");
+        } catch (java.io.UncheckedIOException | IllegalStateException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof java.nio.charset.CharacterCodingException) {
+                throw new FileValidationException("UNREADABLE_OR_INVALID_ENCODING",
+                        "Input file is not valid UTF-8 (" + cause.getMessage() + "). Suggestion: Re-save the CSV as UTF-8.");
+            }
+            if (cause instanceof IOException) {
+                throw new FileValidationException("UNREADABLE_OR_INVALID_ENCODING",
+                        "Input file could not be parsed as UTF-8 CSV (" + cause.getMessage() + "). Suggestion: Check for binary corruption or truncated records.");
+            }
+            throw ex;
         } finally {
             if (pool != null) {
                 pool.shutdownNow();
@@ -394,7 +408,10 @@ public final class BatchRunner {
     }
 
     private static BufferedReader openBomSafeReader(Path path) throws IOException {
-        BufferedReader br = Files.newBufferedReader(path, StandardCharsets.UTF_8);
+        java.nio.charset.CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+        BufferedReader br = new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(path), decoder));
         br.mark(1);
         int ch = br.read();
         if (ch != '\uFEFF' && ch != -1) {

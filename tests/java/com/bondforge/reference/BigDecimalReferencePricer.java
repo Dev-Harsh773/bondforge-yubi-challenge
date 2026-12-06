@@ -43,10 +43,20 @@ public final class BigDecimalReferencePricer {
         boolean isIcmaZero = spec.frequency().isZero() && "ACT/ACT ICMA".equals(spec.dayCount().name());
         for (int i = 0; i < remaining.size(); i++) {
             CashFlow cf = remaining.get(i);
-            LocalDate refS = isIcmaZero ? prevDate : cf.refStart();
-            LocalDate refE = isIcmaZero ? prevDate.plusYears(1) : cf.refEnd();
-            double dtYears = spec.dayCount().yearFraction(prevDate, cf.paymentDate(), refS, refE);
-            runningTau = runningTau.add(freq.multiply(BigDecimal.valueOf(dtYears), MC), MC);
+            BigDecimal dtBd;
+            if (i == 0 && !spec.frequency().isZero() && settlementDate.isAfter(cf.accrualStart())) {
+                double fullPeriod = spec.dayCount().yearFraction(
+                        cf.accrualStart(), cf.paymentDate(), cf.refStart(), cf.refEnd());
+                double accruedPeriod = spec.dayCount().yearFraction(
+                        cf.accrualStart(), settlementDate, cf.refStart(), cf.refEnd());
+                dtBd = BigDecimal.valueOf(fullPeriod).subtract(BigDecimal.valueOf(accruedPeriod), MC);
+            } else {
+                LocalDate refS = isIcmaZero ? prevDate : cf.refStart();
+                LocalDate refE = isIcmaZero ? prevDate.plusYears(1) : cf.refEnd();
+                double dtYears = spec.dayCount().yearFraction(prevDate, cf.paymentDate(), refS, refE);
+                dtBd = BigDecimal.valueOf(dtYears);
+            }
+            runningTau = runningTau.add(freq.multiply(dtBd, MC), MC);
             prevDate = cf.paymentDate();
             BigDecimal cf100 = BigDecimal.valueOf(cf.totalAmount()).multiply(scale, MC);
             BigDecimal denom = pow(base, runningTau);

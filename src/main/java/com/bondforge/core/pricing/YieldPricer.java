@@ -84,9 +84,18 @@ public final class YieldPricer {
         LocalDate prevDate = settlementDate;
         for (int i = 0; i < remaining.size(); i++) {
             CashFlow cf = remaining.get(i);
-            LocalDate refS = (spec.frequency().isZero() && isIcma(spec)) ? prevDate : cf.refStart();
-            LocalDate refE = (spec.frequency().isZero() && isIcma(spec)) ? prevDate.plusYears(1) : cf.refEnd();
-            double dtYears = spec.dayCount().yearFraction(prevDate, cf.paymentDate(), refS, refE);
+            double dtYears;
+            if (i == 0 && !spec.frequency().isZero() && settlementDate.isAfter(cf.accrualStart())) {
+                double fullPeriod = spec.dayCount().yearFraction(
+                        cf.accrualStart(), cf.paymentDate(), cf.refStart(), cf.refEnd());
+                double accruedPeriod = spec.dayCount().yearFraction(
+                        cf.accrualStart(), settlementDate, cf.refStart(), cf.refEnd());
+                dtYears = fullPeriod - accruedPeriod;
+            } else {
+                java.time.LocalDate refS = (spec.frequency().isZero() && isIcma(spec)) ? prevDate : cf.refStart();
+                java.time.LocalDate refE = (spec.frequency().isZero() && isIcma(spec)) ? prevDate.plusYears(1) : cf.refEnd();
+                dtYears = spec.dayCount().yearFraction(prevDate, cf.paymentDate(), refS, refE);
+            }
             runningTau += f * dtYears;
             double tau = runningTau;
             prevDate = cf.paymentDate();
