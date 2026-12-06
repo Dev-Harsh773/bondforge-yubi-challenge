@@ -89,7 +89,7 @@ class ApiServerTest {
         HttpResponse<String> res = get("/");
         assertEquals(200, res.statusCode());
         assertTrue(res.headers().firstValue("Content-Type").orElse("").contains("text/html"));
-        assertTrue(res.body().contains("BondForge Pricing Engine"));
+        assertTrue(res.body().contains("BondForge — Fixed-Income Analytics"));
     }
 
     @Test
@@ -264,8 +264,10 @@ class ApiServerTest {
         HttpResponse<String> ui = get("/");
         assertFalse(ui.body().contains("innerHTML"));
         assertTrue(ui.body().contains("Demo front end for the BondForge engine. The CLI and batch pipeline are the primary interface."));
-        assertTrue(ui.body().contains("Load example:"));
+        assertTrue(ui.body().contains("Load example"));
+        assertTrue(ui.body().contains("Run in CLI"));
         assertTrue(ui.body().contains("Download all rejected"));
+        assertNotNull(m.get("rejection_histogram"));
     }
 
     @Test

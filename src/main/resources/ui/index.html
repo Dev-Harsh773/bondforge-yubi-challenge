@@ -1,255 +1,493 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BondForge — High-Precision Bond Pricing Engine</title>
+<title>BondForge — Fixed-Income Analytics</title>
 <style>
-  :root {
-    --bg: #f6f8fa; --surface: #ffffff; --text: #1f2328; --muted: #656d76;
-    --border: #d0d7de; --accent: #0969da; --accent-hover: #0550ae;
-    --ok: #1a7f37; --warn: #9a6700; --err: #cf222e; --err-bg: #ffebe9;
-    --code-bg: #eff1f3;
+  :root, html[data-theme="dark"] {
+    --bg: #0b0c10; --sidebar: #111318; --card: linear-gradient(180deg, rgba(26,29,37,0.94) 0%, rgba(19,21,27,0.96) 100%);
+    --surface: #151820; --surface-2: #1c202a; --text: #f1f3f7; --muted: #8f96a3;
+    --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.15);
+    --accent: #a855f7; --accent-2: #7c3aed; --accent-soft: rgba(168,85,247,0.16);
+    --green: #22c55e; --green-soft: rgba(34,197,94,0.15);
+    --amber: #eab308; --amber-soft: rgba(234,179,8,0.16);
+    --rose: #f43f5e; --rose-soft: rgba(244,63,94,0.15);
+    --lime: #a3e635; --shadow: 0 12px 32px rgba(0,0,0,0.45);
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0d1117; --surface: #161b22; --text: #e6edf3; --muted: #8b949e;
-      --border: #30363d; --accent: #58a6ff; --accent-hover: #79c0ff;
-      --ok: #3fb950; --warn: #d29922; --err: #f85149; --err-bg: #3b1219;
-      --code-bg: #21262d;
+  html[data-theme="light"] {
+    --bg: #f4f6f9; --sidebar: #ffffff; --card: linear-gradient(180deg, #ffffff 0%, #f9fafb 100%);
+    --surface: #ffffff; --surface-2: #f1f4f8; --text: #111827; --muted: #6b7280;
+    --border: rgba(17,24,39,0.09); --border-strong: rgba(17,24,39,0.18);
+    --accent: #7c3aed; --accent-2: #6d28d9; --accent-soft: rgba(124,58,237,0.12);
+    --green: #16a34a; --green-soft: rgba(22,163,74,0.12);
+    --amber: #ca8a04; --amber-soft: rgba(202,138,4,0.14);
+    --rose: #dc2626; --rose-soft: rgba(220,38,38,0.12);
+    --lime: #65a30d; --shadow: 0 8px 24px rgba(17,24,39,0.07);
+  }
+  @media (prefers-color-scheme: light) {
+    html:not([data-theme="dark"]) {
+      --bg: #f4f6f9; --sidebar: #ffffff; --card: linear-gradient(180deg, #ffffff 0%, #f9fafb 100%);
+      --surface: #ffffff; --surface-2: #f1f4f8; --text: #111827; --muted: #6b7280;
+      --border: rgba(17,24,39,0.09); --border-strong: rgba(17,24,39,0.18);
+      --accent: #7c3aed; --accent-2: #6d28d9; --accent-soft: rgba(124,58,237,0.12);
+      --green: #16a34a; --green-soft: rgba(22,163,74,0.12);
+      --amber: #ca8a04; --amber-soft: rgba(202,138,4,0.14);
+      --rose: #dc2626; --rose-soft: rgba(220,38,38,0.12);
+      --lime: #65a30d; --shadow: 0 8px 24px rgba(17,24,39,0.07);
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-  header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
-  header h1 { margin: 0; font-size: 1.25rem; }
-  .tabs { display: flex; gap: 8px; }
-  .tab { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: 500; }
-  .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  main { max-width: 1120px; margin: 20px auto; padding: 0 16px; }
-  .panel { display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
-  .panel.active { display: block; }
-  .toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  label { display: flex; flex-direction: column; font-size: 0.85rem; color: var(--muted); gap: 4px; }
-  input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 0.92rem; }
-  input.invalid, select.invalid { border-color: var(--err); background: var(--err-bg); }
-  .field-err { color: var(--err); font-size: 0.78rem; margin-top: 2px; line-height: 1.3; }
-  .actions { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
-  button.primary { background: var(--accent); color: #fff; border: none; padding: 9px 18px; border-radius: 6px; cursor: pointer; font-weight: 600; }
-  button.primary:hover { background: var(--accent-hover); }
-  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--border); padding: 4px 10px; border-radius: 5px; cursor: pointer; font-size: 0.8rem; font-weight: 500; }
-  .error-box { background: var(--err-bg); border: 1px solid var(--err); color: var(--err); padding: 10px 14px; border-radius: 6px; margin: 12px 0; display: none; }
-  .status-box { background: var(--code-bg); border: 1px solid var(--border); color: var(--text); padding: 10px 14px; border-radius: 6px; margin: 12px 0; display: none; font-weight: 500; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
-  .card { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; background: var(--bg); }
-  .card.wide { grid-column: 1 / -1; }
-  .card .k { font-size: 0.78rem; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .card .v { font-size: 1.12rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .card .mono-digest { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; word-break: break-all; margin-top: 4px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
-  th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: right; }
-  th:first-child, td:first-child, th.left, td.left { text-align: left; }
-  .dropzone { border: 2px dashed var(--border); border-radius: 8px; padding: 28px; text-align: center; cursor: pointer; background: var(--bg); margin-bottom: 14px; }
-  .dropzone.drag { border-color: var(--accent); }
-  code { background: var(--code-bg); padding: 2px 6px; border-radius: 4px; font-size: 0.85rem; }
-  .hidden { display: none; }
-  a.btn { display: inline-block; padding: 7px 14px; border: 1px solid var(--border); border-radius: 6px; color: var(--accent); text-decoration: none; font-weight: 500; margin-right: 8px; }
-  footer { max-width: 1120px; margin: 18px auto 28px; padding: 0 16px; color: var(--muted); font-size: 0.84rem; text-align: center; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+  .shell { display: grid; grid-template-columns: 256px 1fr; min-height: 100vh; }
+  .sidebar { background: var(--sidebar); border-right: 1px solid var(--border); padding: 20px 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; padding: 4px 8px; }
+  .nav { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; }
+  .nav-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; color: var(--muted); padding: 10px 12px; border-radius: 10px; cursor: pointer; font-size: 0.92rem; font-weight: 500; transition: all 0.15s; }
+  .nav-btn:hover { color: var(--text); background: var(--surface-2); }
+  .nav-btn.active { color: var(--text); background: var(--accent-soft); border-color: rgba(168,85,247,0.35); }
+  .cli-box { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; font-size: 0.78rem; }
+  .cli-box .title { font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .cli-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.73rem; color: var(--muted); word-break: break-all; max-height: 82px; overflow-y: auto; background: var(--bg); padding: 8px; border-radius: 8px; border: 1px solid var(--border); }
+  .main-wrap { display: flex; flex-direction: column; min-width: 0; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; padding: 16px 26px; border-bottom: 1px solid var(--border); gap: 12px; flex-wrap: wrap; }
+  .topbar h1 { margin: 0; font-size: 1.35rem; font-weight: 600; letter-spacing: -0.02em; }
+  .topbar-right { display: flex; align-items: center; gap: 10px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; border: 1px solid var(--border); background: var(--surface); }
+  .pill.up { color: var(--green); background: var(--green-soft); border-color: rgba(34,197,94,0.3); }
+  .pill.warn { color: var(--amber); background: var(--amber-soft); border-color: rgba(234,179,8,0.3); }
+  .pill.err { color: var(--rose); background: var(--rose-soft); border-color: rgba(244,63,94,0.3); }
+  .pill.accent { color: var(--accent); background: var(--accent-soft); border-color: rgba(168,85,247,0.35); }
+  .content { padding: 22px 26px; max-width: 1280px; width: 100%; }
+  .page { display: none; }
+  .page.active { display: block; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 15px; padding: 18px; box-shadow: var(--shadow); margin-bottom: 18px; }
+  .card-hdr { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-hdr h2, .card-hdr h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 15px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .kpi .k { font-size: 0.77rem; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .kpi .v { font-size: 1.24rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  label.fld { display: flex; flex-direction: column; gap: 5px; font-size: 0.78rem; color: var(--muted); }
+  input, select { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font-size: 0.88rem; }
+  input.invalid, select.invalid { border-color: var(--rose); background: var(--rose-soft); }
+  .field-err { color: var(--rose); font-size: 0.76rem; line-height: 1.3; }
+  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg button { background: transparent; border: none; color: var(--muted); padding: 6px 12px; border-radius: 7px; cursor: pointer; font-size: 0.82rem; font-weight: 600; }
+  .seg button.active { background: var(--accent); color: #fff; }
+  .btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); padding: 7px 13px; border-radius: 9px; cursor: pointer; font-size: 0.82rem; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+  .btn.primary { background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%); color: #fff; border: none; }
+  .btn.sm { padding: 4px 9px; font-size: 0.75rem; border-radius: 7px; }
+  .btn.chip.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .two-col { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+  .chart-wrap { position: relative; width: 100%; overflow-x: auto; }
+  .tooltip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 10px; font-size: 0.78rem; box-shadow: var(--shadow); display: none; z-index: 40; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: right; }
+  th.left, td.left { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  .dropzone { border: 2px dashed var(--border-strong); border-radius: 15px; padding: 28px; text-align: center; cursor: pointer; background: var(--surface); transition: border-color 0.15s; }
+  .dropzone.drag { border-color: var(--accent); background: var(--accent-soft); }
+  .banner { padding: 10px 14px; border-radius: 10px; margin: 12px 0; font-size: 0.86rem; display: none; }
+  .banner.err { background: var(--rose-soft); border: 1px solid var(--rose); color: var(--rose); }
+  .banner.info { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--text); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; font-size: 0.83rem; }
+  .hidden { display: none !important; }
+  footer { padding: 14px 26px 24px; color: var(--muted); font-size: 0.8rem; border-top: 1px solid var(--border); margin-top: auto; }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+    .nav { flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
+    .nav-btn { width: auto; }
+    .two-col { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>BondForge Pricing Engine</h1>
-  <nav class="tabs">
-    <button class="tab active" data-tab="price">Price a bond</button>
-    <button class="tab" data-tab="batch">Batch file</button>
-    <button class="tab" data-tab="about">About</button>
-  </nav>
-</header>
-<main>
-  <section id="tab-price" class="panel active">
-    <div class="toolbar">
-      <label style="flex-direction:row;align-items:center;gap:8px;">
-        <span>Load example:</span>
-        <select id="example-select">
-          <option value="">-- Choose an example --</option>
-          <option value="par">5y 5% par bond (30/360 US)</option>
-          <option value="zero">5y zero-coupon at 4%</option>
-          <option value="discount">Discount bond (clean price 95.5)</option>
-        </select>
-      </label>
-    </div>
-    <form id="price-form">
-      <div class="grid">
-        <label>Issue Date <input name="issue" type="date" value="2020-01-15" required></label>
-        <label>Maturity Date <input name="maturity" type="date" value="2025-01-15" required></label>
-        <label>Settlement Date <input name="settle" type="date" value="2020-01-15" required></label>
-        <label>Face Value <input name="face" type="number" step="any" value="100" required></label>
-        <label>Coupon Rate (%) <input name="coupon_pct" type="number" step="any" value="5.0" required></label>
-        <label>Frequency
-          <select name="freq">
-            <option value="SEMI_ANNUAL" selected>SEMI_ANNUAL</option>
-            <option value="ANNUAL">ANNUAL</option>
-            <option value="QUARTERLY">QUARTERLY</option>
-            <option value="MONTHLY">MONTHLY</option>
-            <option value="ZERO">ZERO</option>
-          </select>
-        </label>
-        <label>Day Count
-          <select name="day_count">
-            <option value="30/360 US">30/360 US</option>
-            <option value="30E/360">30E/360</option>
-            <option value="ACT/360">ACT/360</option>
-            <option value="ACT/365F">ACT/365F</option>
-            <option value="ACT/ACT ISDA">ACT/ACT ISDA</option>
-            <option value="ACT/ACT ICMA" selected>ACT/ACT ICMA</option>
-          </select>
-        </label>
-        <label>Business Day Rule
-          <select name="bdc">
-            <option value="UNADJUSTED" selected>UNADJUSTED</option>
-            <option value="FOLLOWING">FOLLOWING</option>
-            <option value="MODIFIED_FOLLOWING">MODIFIED_FOLLOWING</option>
-            <option value="PRECEDING">PRECEDING</option>
-          </select>
-        </label>
-        <label>Calendar
-          <select name="calendar">
-            <option value="WEEKENDS" selected>WEEKENDS</option>
-            <option value="TARGET">TARGET</option>
-          </select>
-        </label>
-        <label>EOM
-          <select name="eom">
-            <option value="false" selected>false</option>
-            <option value="true">true</option>
-          </select>
-        </label>
-        <label>Pricing Mode
-          <select id="mode-select" name="mode">
-            <option value="YIELD" selected>YIELD</option>
-            <option value="PRICE_TO_YIELD">PRICE_TO_YIELD</option>
-            <option value="CURVE">CURVE</option>
-          </select>
-        </label>
-        <label id="lbl-yield">Market Yield (%) <input name="yield_pct" type="number" step="any" value="5.0"></label>
-        <label id="lbl-clean" class="hidden">Clean Price (per 100) <input name="clean_price" type="number" step="any" value="100.0"></label>
-        <label id="lbl-curve" class="hidden">Curve File (data/sample)
-          <select id="curve-select" name="curve_file">
-            <option value="curve_sample.csv">curve_sample.csv</option>
-          </select>
-        </label>
-        <label id="lbl-shift" class="hidden">Parallel Shift (bp) <input name="shift_bp" type="number" step="any" value="0.0"></label>
-        <label id="lbl-spread" class="hidden">Spread (bp) <input name="spread_bp" type="number" step="any" value="0.0"></label>
+<div class="shell">
+  <aside class="sidebar">
+    <div>
+      <div class="brand">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+          <defs><linearGradient id="bfG" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#a855f7"/><stop offset="100%" stop-color="#22c55e"/></linearGradient></defs>
+          <rect x="2" y="2" width="22" height="22" rx="6" fill="url(#bfG)"/>
+          <rect x="7" y="7" width="4" height="12" rx="2" fill="#0b0c10"/>
+          <rect x="14" y="10" width="5" height="9" rx="2" fill="#0b0c10"/>
+        </svg>
+        <span>BondForge</span>
       </div>
-      <div class="actions">
-        <button class="primary" type="submit">Calculate</button>
+      <nav class="nav" aria-label="Primary">
+        <button class="nav-btn active" data-page="price">Price a bond</button>
+        <button class="nav-btn" data-page="batch">Batch runs</button>
+        <button class="nav-btn" data-page="proof">Proof</button>
+        <button class="nav-btn" data-page="conventions">Conventions</button>
+      </nav>
+    </div>
+    <div class="cli-box">
+      <div class="title">
+        <span>Run in CLI</span>
+        <button id="copy-cli" class="btn sm" type="button">Copy</button>
       </div>
-    </form>
-    <div id="price-err" class="error-box"></div>
-    <div id="price-out" class="hidden">
-      <div class="cards" id="price-cards"></div>
-      <h3>Shock Table (per 100)</h3>
-      <div style="overflow-x:auto"><table id="shock-table"></table></div>
-      <h3>Cash Flows &amp; Present Values</h3>
-      <div style="overflow-x:auto"><table id="cf-table"></table></div>
+      <div id="cli-preview" class="cli-cmd"></div>
     </div>
-  </section>
+  </aside>
 
-  <section id="tab-batch" class="panel">
-    <div id="dropzone" class="dropzone">
-      <strong>Drop a CSV file here</strong> or click to choose a file (max 20 MB).
-      <input id="batch-file" type="file" accept=".csv,text/csv" class="hidden">
-    </div>
-    <div id="batch-status" class="status-box"></div>
-    <div id="batch-err" class="error-box"></div>
-    <div id="batch-out" class="hidden">
-      <div class="cards" id="batch-cards"></div>
-      <div id="batch-downloads" style="margin:12px 0"></div>
-      <h3>First 25 Rejected Rows</h3>
-      <div style="overflow-x:auto"><table id="rej-table"></table></div>
-    </div>
-  </section>
+  <div class="main-wrap">
+    <header class="topbar">
+      <h1 id="page-title">Price a bond</h1>
+      <div class="topbar-right">
+        <span id="health-pill" class="pill">Checking engine...</span>
+        <button id="theme-toggle" class="btn sm" type="button">Light mode</button>
+      </div>
+    </header>
 
-  <section id="tab-about" class="panel">
-    <h2>About BondForge</h2>
-    <p id="about-summary"></p>
-    <p>Last batch digest: <code id="about-digest">none yet</code></p>
-    <ul>
-      <li><strong>Spring-free by design:</strong> Pure Java 21 engine + JDK <code>com.sun.net.httpserver</code>; zero Spring, zero Node, zero CDN dependencies.</li>
-      <li><strong>QuantLib 1.36 parity:</strong> 320/320 accrued (<code>4.938e-13</code>), 317/320 strict (<code>1e-8</code> price, <code>1e-9</code> YTM, <code>1e-5</code> risk) with 3 proven <code>ZERO | ACT/ACT ICMA</code> exemptions.</li>
-      <li><strong>Determinism:</strong> Bit-identical SHA-256 digest across 1 thread, 8 threads, chunk sizes, and filesystems (<code>StrictMath</code>, <code>Locale.ROOT</code>, future-order chunk collection).</li>
-    </ul>
-  </section>
-</main>
-<footer>Demo front end for the BondForge engine. The CLI and batch pipeline are the primary interface.</footer>
+    <main class="content">
+      <section id="page-price" class="page active">
+        <div class="card">
+          <div class="card-hdr">
+            <h2>Bond Specification</h2>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <label style="font-size:0.8rem;color:var(--muted);display:flex;align-items:center;gap:6px;">
+                <span>Load example</span>
+                <select id="example-select">
+                  <option value="">-- Choose --</option>
+                  <option value="par">5y 5% par bond (30/360 US)</option>
+                  <option value="zero">5y zero-coupon at 4%</option>
+                  <option value="discount">Discount bond (clean 95.5)</option>
+                </select>
+              </label>
+              <div class="seg" role="group" aria-label="Pricing mode">
+                <button type="button" class="mode-btn active" data-mode="YIELD">Yield</button>
+                <button type="button" class="mode-btn" data-mode="PRICE_TO_YIELD">Price to yield</button>
+                <button type="button" class="mode-btn" data-mode="CURVE">Curve</button>
+              </div>
+            </div>
+          </div>
+          <form id="price-form">
+            <input type="hidden" name="mode" id="mode-input" value="YIELD">
+            <div class="form-grid">
+              <label class="fld">Issue Date <input name="issue" type="date" value="2020-01-15" required></label>
+              <label class="fld">Maturity Date <input name="maturity" type="date" value="2025-01-15" required></label>
+              <label class="fld">Settlement Date <input name="settle" type="date" value="2020-01-15" required></label>
+              <label class="fld">Face Value <input name="face" type="number" step="any" value="100" required></label>
+              <label class="fld">Coupon Rate (%) <input name="coupon_pct" type="number" step="any" value="5.0" required></label>
+              <label class="fld">Frequency
+                <select name="freq">
+                  <option value="SEMI_ANNUAL" selected>SEMI_ANNUAL</option>
+                  <option value="ANNUAL">ANNUAL</option>
+                  <option value="QUARTERLY">QUARTERLY</option>
+                  <option value="MONTHLY">MONTHLY</option>
+                  <option value="ZERO">ZERO</option>
+                </select>
+              </label>
+              <label class="fld">Day Count
+                <select name="day_count">
+                  <option value="30/360 US" selected>30/360 US</option>
+                  <option value="30E/360">30E/360</option>
+                  <option value="ACT/360">ACT/360</option>
+                  <option value="ACT/365F">ACT/365F</option>
+                  <option value="ACT/ACT ISDA">ACT/ACT ISDA</option>
+                  <option value="ACT/ACT ICMA">ACT/ACT ICMA</option>
+                </select>
+              </label>
+              <label class="fld">Business Day Rule
+                <select name="bdc">
+                  <option value="UNADJUSTED" selected>UNADJUSTED</option>
+                  <option value="FOLLOWING">FOLLOWING</option>
+                  <option value="MODIFIED_FOLLOWING">MODIFIED_FOLLOWING</option>
+                  <option value="PRECEDING">PRECEDING</option>
+                </select>
+              </label>
+              <label class="fld">Calendar
+                <select name="calendar">
+                  <option value="WEEKENDS" selected>WEEKENDS</option>
+                  <option value="TARGET">TARGET</option>
+                </select>
+              </label>
+              <label class="fld">EOM
+                <select name="eom"><option value="false" selected>false</option><option value="true">true</option></select>
+              </label>
+              <label class="fld" id="fld-yield">Market Yield (%) <input name="yield_pct" type="number" step="any" value="5.0"></label>
+              <label class="fld hidden" id="fld-clean">Clean Price (per 100) <input name="clean_price" type="number" step="any" value="95.5"></label>
+              <label class="fld hidden" id="fld-curve">Curve File (data/sample)
+                <select id="curve-select" name="curve_file"><option value="curve_sample.csv">curve_sample.csv</option></select>
+              </label>
+              <label class="fld hidden" id="fld-shift">Parallel Shift: <span id="shift-val">0</span> bp
+                <input id="shift-range" name="shift_bp" type="range" min="-200" max="200" step="5" value="0">
+              </label>
+              <label class="fld hidden" id="fld-spread">Spread (bp) <input name="spread_bp" type="number" step="any" value="0"></label>
+            </div>
+            <div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button class="btn primary" type="submit">Calculate</button>
+              <span id="price-status" style="font-size:0.8rem;color:var(--muted);"></span>
+            </div>
+          </form>
+          <div id="price-err" class="banner err"></div>
+        </div>
+
+        <div id="price-empty" class="card" style="text-align:center;color:var(--muted);">
+          Choose an example or enter bond parameters and click <strong>Calculate</strong> to run the engine.
+        </div>
+
+        <div id="price-results" class="hidden">
+          <div class="kpi-grid" id="price-kpis"></div>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-hdr"><h3>PV per Cash Flow (per 100)</h3><span class="pill accent" id="cf-count-pill"></span></div>
+              <div class="chart-wrap"><svg id="cf-chart" height="230" role="img" aria-label="PV per cash flow bar chart"></svg></div>
+            </div>
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Yield Shock Comparison</h3>
+                <div style="display:flex;gap:4px;" id="shock-toggles">
+                  <button type="button" class="btn sm chip active" data-bp="-100">-100</button>
+                  <button type="button" class="btn sm chip active" data-bp="-50">-50</button>
+                  <button type="button" class="btn sm chip active" data-bp="50">+50</button>
+                  <button type="button" class="btn sm chip active" data-bp="100">+100</button>
+                </div>
+              </div>
+              <div class="chart-wrap"><svg id="shock-chart" height="230" role="img" aria-label="Shock comparison chart"></svg></div>
+            </div>
+          </div>
+
+          <div class="card" id="py-card">
+            <div class="card-hdr">
+              <h3>Price vs Yield Curve (7 live /api/price points)</h3>
+              <span id="py-status" class="pill">Ready</span>
+            </div>
+            <div class="chart-wrap"><svg id="py-chart" height="210" role="img" aria-label="Price versus yield curve"></svg></div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr"><h3>Shock Table (per 100)</h3></div>
+            <div style="overflow-x:auto"><table id="shock-table"></table></div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr"><h3>Cash-Flow Schedule &amp; Present Values</h3></div>
+            <div style="overflow-x:auto"><table id="cf-table"></table></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-batch" class="page">
+        <div class="card">
+          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload CSV file">
+            <strong>Drop a CSV file here</strong> or click to choose a file (max 20 MB).
+            <input id="batch-file" type="file" accept=".csv,text/csv" class="hidden">
+          </div>
+          <div id="batch-status" class="banner info"></div>
+          <div id="batch-err" class="banner err"></div>
+        </div>
+
+        <div id="batch-results" class="hidden">
+          <div class="kpi-grid" id="batch-kpis"></div>
+          <div class="card">
+            <div class="card-hdr">
+              <h3>Result Digest (SHA-256)</h3>
+              <button id="copy-digest" class="btn sm" type="button">Copy</button>
+            </div>
+            <div id="batch-digest" class="mono"></div>
+            <div id="batch-downloads" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"></div>
+          </div>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-hdr"><h3>Batch Outcome Breakdown</h3></div>
+              <div class="chart-wrap"><svg id="donut-chart" height="220" role="img" aria-label="Batch outcome donut chart"></svg></div>
+            </div>
+            <div class="card">
+              <div class="card-hdr"><h3>Rejection Codes (Full Batch)</h3></div>
+              <div class="chart-wrap"><svg id="rej-bar-chart" height="220" role="img" aria-label="Rejection codes bar chart"></svg></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-hdr">
+              <h3>Rejected Rows (First 25)</h3>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input id="rej-search" type="search" placeholder="Search bond_id or message...">
+                <select id="rej-code-filter"><option value="">All codes</option></select>
+                <select id="rej-sort">
+                  <option value="row_asc">Row asc</option>
+                  <option value="row_desc">Row desc</option>
+                  <option value="code_asc">Code A-Z</option>
+                </select>
+              </div>
+            </div>
+            <div style="overflow-x:auto"><table id="rej-table"></table></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-proof" class="page">
+        <div class="kpi-grid">
+          <div class="kpi"><div class="k">Frozen Test Suite (main)</div><div class="v">183 / 183</div></div>
+          <div class="kpi"><div class="k">QuantLib Strict Parity</div><div class="v">317 / 320</div></div>
+          <div class="kpi"><div class="k">8T Warm Throughput</div><div class="v">40,782 / s</div></div>
+          <div class="kpi"><div class="k">1M Scaling (8T)</div><div class="v">43,098 / s</div></div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><h3>QuantLib 1.36 Golden Parity (320 Cases)</h3><span class="pill up">320/320 Accrued</span></div>
+          <table>
+            <thead><tr><th class="left">Metric</th><th>Pass / Total</th><th>Max Dev (All 320)</th><th>Strict Tol</th></tr></thead>
+            <tbody>
+              <tr><td class="left">Accrued</td><td>320 / 320</td><td>4.938e-13</td><td>1.0e-8</td></tr>
+              <tr><td class="left">Clean / Dirty</td><td>318 / 320</td><td>9.132e-04</td><td>1.0e-8</td></tr>
+              <tr><td class="left">YTM (decimal)</td><td>318 / 320</td><td>5.311e-06</td><td>1.0e-9</td></tr>
+              <tr><td class="left">Modified Duration</td><td>318 / 320</td><td>1.542e-04 (rel)</td><td>1.0e-5</td></tr>
+              <tr><td class="left">Convexity</td><td>317 / 320</td><td>2.551e-04 (rel)</td><td>1.0e-5</td></tr>
+            </tbody>
+          </table>
+          <p style="font-size:0.83rem;color:var(--muted);margin-top:12px;">
+            <strong>Exemptions (3 cases):</strong> <code>GLD-0029</code>, <code>GLD-0119</code>, <code>GLD-0269</code> (all <code>ZERO | ACT/ACT ICMA</code>) occur because <code>ql.ZeroCouponBond</code> lacks <code>issue_date</code> and steps backward from maturity instead of <code>[settle, settle+1Y]</code>.
+          </p>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-hdr"><h3>Determinism Proof (Digest D4)</h3><span class="pill up">1T == 8T == 2048 == Bind</span></div>
+            <div class="mono">893b4edfe5ad75c6ac0278c6f94af42c794d5b131c161e97b6d5c5fc6ff55f27</div>
+            <p style="font-size:0.83rem;color:var(--muted);">50,000 rows: 47,038 clean, 1,980 warned, 982 rejected. Bit-identical across 1T, 8T, chunk 2048, container /tmp, and Windows bind mount.</p>
+          </div>
+          <div class="card">
+            <div class="card-hdr"><h3>Performance Bars (rows/s, Docker i5-1155G7)</h3></div>
+            <div class="chart-wrap"><svg id="proof-perf-chart" height="160" role="img" aria-label="Performance comparison chart"></svg></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-conventions" class="page">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-hdr"><h3>Day Count Conventions</h3></div>
+            <ul>
+              <li><code>30/360 US</code> — US 30/360 with Feb EOM rule</li>
+              <li><code>30E/360</code> — European 30/360</li>
+              <li><code>ACT/360</code> — Actual/360</li>
+              <li><code>ACT/365F</code> — Actual/365 Fixed</li>
+              <li><code>ACT/ACT ISDA</code> — Leap-year split actual/actual</li>
+              <li><code>ACT/ACT ICMA</code> — Actual/(f * refPeriod) with stub notional refs</li>
+            </ul>
+          </div>
+          <div class="card">
+            <div class="card-hdr"><h3>Frequencies, BDC &amp; Calendars</h3></div>
+            <ul>
+              <li><strong>Frequencies:</strong> <code>ANNUAL</code>, <code>SEMI_ANNUAL</code>, <code>QUARTERLY</code>, <code>MONTHLY</code>, <code>ZERO</code></li>
+              <li><strong>Business Day Rules:</strong> <code>UNADJUSTED</code>, <code>FOLLOWING</code>, <code>MODIFIED_FOLLOWING</code>, <code>PRECEDING</code></li>
+              <li><strong>Calendars:</strong> <code>WEEKENDS</code>, <code>TARGET</code> (<code>data/calendars/TARGET.csv</code> 1990–2060)</li>
+              <li><strong>Formula:</strong> Sequential day-count compounding with first-period <code>DCF(start, pay) - DCF(start, settle)</code></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>Demo front end for the BondForge engine. The CLI and batch pipeline are the primary interface.</footer>
+  </div>
+</div>
+<div id="tooltip" class="tooltip"></div>
 <script>
 (() => {
   const $ = (s) => document.querySelector(s);
   const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); };
   const fmt = (n, d = 6) => (n === null || n === undefined || Number.isNaN(n)) ? "N/A" : Number(n).toFixed(d);
-
-  const FIELD_MAP = {
-    issue_date: "issue", issue: "issue",
-    maturity_date: "maturity", maturity: "maturity",
-    settlement_date: "settle", settle: "settle",
-    face_value: "face", face: "face",
-    coupon_rate_pct: "coupon_pct", coupon_pct: "coupon_pct",
-    frequency: "freq", freq: "freq",
-    day_count: "day_count", dc: "day_count",
-    business_day_convention: "bdc", bdc: "bdc",
-    calendar: "calendar", cal: "calendar",
-    market_yield_pct: "yield_pct", yield_pct: "yield_pct",
-    clean_price: "clean_price",
-    curve_file: "curve_file", shift_bp: "shift_bp", spread_bp: "spread_bp"
+  const svgEl = (tag, attrs = {}) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+    return el;
   };
 
   const EXAMPLES = {
-    par: {
-      issue: "2020-01-15", maturity: "2025-01-15", settle: "2020-01-15",
-      face: "100", coupon_pct: "5.0", freq: "SEMI_ANNUAL", day_count: "30/360 US",
-      bdc: "UNADJUSTED", calendar: "WEEKENDS", eom: "false", mode: "YIELD", yield_pct: "5.0"
-    },
-    zero: {
-      issue: "2020-01-15", maturity: "2025-01-15", settle: "2020-01-15",
-      face: "100", coupon_pct: "0.0", freq: "ZERO", day_count: "30/360 US",
-      bdc: "UNADJUSTED", calendar: "WEEKENDS", eom: "false", mode: "YIELD", yield_pct: "4.0"
-    },
-    discount: {
-      issue: "2020-01-15", maturity: "2025-01-15", settle: "2020-01-15",
-      face: "100", coupon_pct: "5.0", freq: "SEMI_ANNUAL", day_count: "ACT/ACT ICMA",
-      bdc: "UNADJUSTED", calendar: "WEEKENDS", eom: "false", mode: "PRICE_TO_YIELD", clean_price: "95.5"
-    }
+    par: { issue: "2020-01-15", maturity: "2025-01-15", settle: "2020-01-15", face: "100", coupon_pct: "5.0", freq: "SEMI_ANNUAL", day_count: "30/360 US", bdc: "UNADJUSTED", calendar: "WEEKENDS", eom: "false", mode: "YIELD", yield_pct: "5.0" },
+    zero: { issue: "2020-01-15", maturity: "2025-01-15", settle: "2020-01-15", face: "100", coupon_pct: "0.0", freq: "ZERO", day_count: "30/360 US", bdc: "UNADJUSTED", calendar: "WEEKENDS", eom: "false", mode: "YIELD", yield_pct: "4.0" },
+    discount: { issue: "2020-01-15", maturity: "2025-01-15", settle: "2020-01-15", face: "100", coupon_pct: "5.0", freq: "SEMI_ANNUAL", day_count: "ACT/ACT ICMA", bdc: "UNADJUSTED", calendar: "WEEKENDS", eom: "false", mode: "PRICE_TO_YIELD", clean_price: "95.5" }
   };
 
-  document.querySelectorAll(".tab").forEach((btn) => {
+  const FIELD_MAP = {
+    issue_date: "issue", issue: "issue", maturity_date: "maturity", maturity: "maturity",
+    settlement_date: "settle", settle: "settle", face_value: "face", face: "face",
+    coupon_rate_pct: "coupon_pct", coupon_pct: "coupon_pct", frequency: "freq", freq: "freq",
+    day_count: "day_count", dc: "day_count", business_day_convention: "bdc", bdc: "bdc",
+    calendar: "calendar", cal: "calendar", market_yield_pct: "yield_pct", yield_pct: "yield_pct",
+    clean_price: "clean_price", curve_file: "curve_file", shift_bp: "shift_bp", spread_bp: "spread_bp"
+  };
+
+  let lastPriceData = null;
+  let lastBatchData = null;
+  let activeShocks = new Set([-100, -50, 50, 100]);
+
+  function copyText(text, btn) {
+    const done = () => {
+      const prev = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = prev; }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {});
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      done();
+    }
+  }
+
+  $("#theme-toggle").addEventListener("click", () => {
+    const html = document.documentElement;
+    const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    html.setAttribute("data-theme", next);
+    $("#theme-toggle").textContent = next === "dark" ? "Light mode" : "Dark mode";
+  });
+
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab, .panel").forEach((el) => el.classList.remove("active"));
+      document.querySelectorAll(".nav-btn, .page").forEach((el) => el.classList.remove("active"));
       btn.classList.add("active");
-      $("#tab-" + btn.dataset.tab).classList.add("active");
-      if (btn.dataset.tab === "about") refreshAbout();
+      $("#page-" + btn.dataset.page).classList.add("active");
+      $("#page-title").textContent = btn.textContent;
+      if (btn.dataset.page === "proof") drawProofPerfChart();
     });
   });
 
-  function updateModeFields(m) {
-    $("#lbl-yield").classList.toggle("hidden", m !== "YIELD");
-    $("#lbl-clean").classList.toggle("hidden", m !== "PRICE_TO_YIELD");
-    $("#lbl-curve").classList.toggle("hidden", m !== "CURVE");
-    $("#lbl-shift").classList.toggle("hidden", m !== "CURVE");
-    $("#lbl-spread").classList.toggle("hidden", m !== "CURVE");
+  function setMode(m) {
+    $("#mode-input").value = m;
+    document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
+    $("#fld-yield").classList.toggle("hidden", m !== "YIELD");
+    $("#fld-clean").classList.toggle("hidden", m !== "PRICE_TO_YIELD");
+    $("#fld-curve").classList.toggle("hidden", m !== "CURVE");
+    $("#fld-shift").classList.toggle("hidden", m !== "CURVE");
+    $("#fld-spread").classList.toggle("hidden", m !== "CURVE");
+    updateCliPreview();
   }
 
-  $("#mode-select").addEventListener("change", (e) => updateModeFields(e.target.value));
+  document.querySelectorAll(".mode-btn").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  $("#shift-range").addEventListener("input", (e) => { $("#shift-val").textContent = e.target.value; updateCliPreview(); });
+  $("#price-form").addEventListener("input", updateCliPreview);
+
+  function updateCliPreview() {
+    const fd = new FormData($("#price-form"));
+    const m = fd.get("mode");
+    const parts = [
+      "docker run --rm bondforge:1.0.0 price",
+      "--issue " + fd.get("issue"), "--maturity " + fd.get("maturity"), "--settle " + fd.get("settle"),
+      "--face " + fd.get("face"), "--coupon-pct " + fd.get("coupon_pct"),
+      "--freq " + fd.get("freq"), '--dc "' + fd.get("day_count") + '"',
+      "--bdc " + fd.get("bdc"), "--cal " + fd.get("calendar"), "--eom " + fd.get("eom")
+    ];
+    if (m === "YIELD") parts.push("--yield-pct " + fd.get("yield_pct"));
+    else if (m === "PRICE_TO_YIELD") parts.push("--clean-price " + fd.get("clean_price"));
+    else parts.push("--curve data/sample/" + fd.get("curve_file"), "--shift-bp " + fd.get("shift_bp"), "--spread-bp " + fd.get("spread_bp"));
+    $("#cli-preview").textContent = parts.join(" ");
+  }
+  $("#copy-cli").addEventListener("click", () => copyText($("#cli-preview").textContent, $("#copy-cli")));
 
   $("#example-select").addEventListener("change", (e) => {
     const ex = EXAMPLES[e.target.value];
     if (!ex) return;
     const form = $("#price-form");
-    Object.entries(ex).forEach(([k, v]) => {
-      if (form.elements[k]) form.elements[k].value = v;
-    });
-    updateModeFields(ex.mode);
+    Object.entries(ex).forEach(([k, v]) => { if (form.elements[k]) form.elements[k].value = v; });
+    setMode(ex.mode);
     clearFieldErrors();
     $("#price-err").style.display = "none";
   });
@@ -268,7 +506,6 @@
     strong.textContent = "[" + (errObj.code || "ERROR") + "]" + (errObj.field ? " (" + errObj.field + ")" : "") + ": ";
     box.appendChild(strong);
     box.appendChild(document.createTextNode((errObj.message || "Request failed") + (errObj.suggestion ? " — " + errObj.suggestion : "")));
-
     const inputName = FIELD_MAP[errObj.field];
     const el = inputName ? $("#price-form").elements[inputName] : null;
     if (el) {
@@ -280,60 +517,153 @@
     }
   }
 
-  function showErr(el, errObj) {
-    el.style.display = "block";
-    clear(el);
-    const strong = document.createElement("strong");
-    strong.textContent = "[" + (errObj.code || "ERROR") + "]" + (errObj.field ? " (" + errObj.field + ")" : "") + ": ";
-    el.appendChild(strong);
-    el.appendChild(document.createTextNode((errObj.message || "Request failed") + (errObj.suggestion ? " — " + errObj.suggestion : "")));
+  function addKpi(parent, label, val, badgeText, badgeClass) {
+    const d = document.createElement("div");
+    d.className = "kpi";
+    const k = document.createElement("div");
+    k.className = "k";
+    const s = document.createElement("span");
+    s.textContent = label;
+    k.appendChild(s);
+    if (badgeText) {
+      const b = document.createElement("span");
+      b.className = "pill " + (badgeClass || "");
+      b.textContent = badgeText;
+      k.appendChild(b);
+    }
+    const v = document.createElement("div");
+    v.className = "v";
+    v.textContent = val;
+    d.append(k, v);
+    parent.appendChild(d);
   }
 
-  function addCard(parent, k, v) {
-    const c = document.createElement("div");
-    c.className = "card";
-    const kd = document.createElement("div"); kd.className = "k"; kd.textContent = k;
-    const vd = document.createElement("div"); vd.className = "v"; vd.textContent = v;
-    c.append(kd, vd);
-    parent.appendChild(c);
+  function showTip(evt, lines) {
+    const tip = $("#tooltip");
+    clear(tip);
+    lines.forEach((ln, idx) => {
+      const div = document.createElement("div");
+      if (idx === 0) div.style.fontWeight = "600";
+      div.textContent = ln;
+      tip.appendChild(div);
+    });
+    tip.style.display = "block";
+    tip.style.left = Math.min(window.innerWidth - 210, evt.clientX + 12) + "px";
+    tip.style.top = Math.max(10, evt.clientY - 12) + "px";
   }
+  function hideTip() { $("#tooltip").style.display = "none"; }
 
-  function addDigestCard(parent, digest) {
-    const c = document.createElement("div");
-    c.className = "card wide";
-    const kd = document.createElement("div");
-    kd.className = "k";
-    const lbl = document.createElement("span");
-    lbl.textContent = "Result Digest (SHA-256)";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "secondary";
-    btn.textContent = "Copy";
-    btn.addEventListener("click", async () => {
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(digest || "");
-        } else {
-          const ta = document.createElement("textarea");
-          ta.value = digest || "";
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand("copy");
-          ta.remove();
-        }
-        btn.textContent = "Copied!";
-        setTimeout(() => { btn.textContent = "Copy"; }, 1500);
-      } catch (_) {
-        btn.textContent = "Copy failed";
+  function drawCfChart(flows) {
+    const svg = $("#cf-chart");
+    clear(svg);
+    const w = Math.max(520, flows.length * 36 + 60), h = 230, padL = 46, padB = 34, padT = 16;
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    const defs = svgEl("defs");
+    const grad = svgEl("linearGradient", { id: "pillGrad", x1: "0", y1: "0", x2: "0", y2: "1" });
+    grad.append(svgEl("stop", { offset: "0%", "stop-color": "#c084fc" }), svgEl("stop", { offset: "100%", "stop-color": "#6d28d9", "stop-opacity": "0.35" }));
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+    const maxPv = Math.max(1e-9, ...flows.map((f) => f.pv_per_100));
+    const plotH = h - padB - padT;
+    const step = (w - padL - 16) / Math.max(1, flows.length);
+    const barW = Math.min(22, Math.max(8, step * 0.52));
+    for (let g = 0; g <= 3; g++) {
+      const y = padT + (plotH * g) / 3;
+      svg.appendChild(svgEl("line", { x1: padL, y1: y, x2: w - 10, y2: y, stroke: "var(--border)", "stroke-dasharray": "3 3" }));
+      const lbl = svgEl("text", { x: padL - 6, y: y + 4, "text-anchor": "end", fill: "var(--muted)", "font-size": "10" });
+      lbl.textContent = (maxPv * (1 - g / 3)).toFixed(1);
+      svg.appendChild(lbl);
+    }
+    flows.forEach((f, idx) => {
+      const bh = Math.max(4, (f.pv_per_100 / maxPv) * plotH);
+      const x = padL + idx * step + (step - barW) / 2;
+      const y = padT + plotH - bh;
+      const rect = svgEl("rect", { x, y, width: barW, height: bh, rx: barW / 2, fill: "url(#pillGrad)", tabindex: "0" });
+      const lines = ["Period " + f.period + " (" + f.payment_date + ")", "CF: " + fmt(f.cash_flow, 4), "PV/100: " + fmt(f.pv_per_100, 6)];
+      rect.addEventListener("mousemove", (e) => showTip(e, lines));
+      rect.addEventListener("mouseleave", hideTip);
+      svg.appendChild(rect);
+      if (flows.length <= 16 || idx % Math.ceil(flows.length / 10) === 0) {
+        const xl = svgEl("text", { x: x + barW / 2, y: h - 10, "text-anchor": "middle", fill: "var(--muted)", "font-size": "10" });
+        xl.textContent = "P" + f.period;
+        svg.appendChild(xl);
       }
     });
-    kd.append(lbl, btn);
-    const vd = document.createElement("div");
-    vd.className = "mono-digest";
-    vd.title = digest || "";
-    vd.textContent = digest || "";
-    c.append(kd, vd);
-    parent.appendChild(c);
+  }
+
+  function drawShockChart(shocks) {
+    const svg = $("#shock-chart");
+    clear(svg);
+    const filtered = shocks.filter((s) => activeShocks.has(Math.round(s.shock_bp)));
+    const w = 440, h = 230, padL = 48, padB = 34, padT = 18;
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    if (filtered.length === 0) return;
+    const vals = filtered.flatMap((s) => [s.shocked_clean, s.dur_est, s.dur_conv_est]);
+    const minV = Math.min(...vals), maxV = Math.max(...vals);
+    const span = Math.max(1e-6, maxV - minV);
+    const plotH = h - padB - padT;
+    const groupW = (w - padL - 16) / filtered.length;
+    filtered.forEach((s, idx) => {
+      const gx = padL + idx * groupW;
+      [[s.shocked_clean, "#a855f7", "Full"], [s.dur_est, "#eab308", "Dur"], [s.dur_conv_est, "#22c55e", "D+C"]].forEach(([val, col, name], j) => {
+        const bh = Math.max(4, ((val - minV) / span) * (plotH - 12) + 8);
+        const bw = Math.min(14, groupW * 0.22);
+        const x = gx + 8 + j * (bw + 3);
+        const y = padT + plotH - bh;
+        const r = svgEl("rect", { x, y, width: bw, height: bh, rx: bw / 2, fill: col });
+        r.addEventListener("mousemove", (e) => showTip(e, [s.shock_bp + " bp (" + name + ")", "Clean: " + fmt(val, 6)]));
+        r.addEventListener("mouseleave", hideTip);
+        svg.appendChild(r);
+      });
+      const lbl = svgEl("text", { x: gx + groupW * 0.45, y: h - 10, "text-anchor": "middle", fill: "var(--muted)", "font-size": "10" });
+      lbl.textContent = (s.shock_bp > 0 ? "+" : "") + s.shock_bp + "bp";
+      svg.appendChild(lbl);
+    });
+  }
+
+  async function drawPriceYieldCurve(basePayload, centerYieldPct) {
+    const svg = $("#py-chart");
+    clear(svg);
+    if (centerYieldPct === null || centerYieldPct === undefined || basePayload.curve_file) {
+      $("#py-card").classList.add("hidden");
+      return;
+    }
+    $("#py-card").classList.remove("hidden");
+    $("#py-status").textContent = "Computing 7 points...";
+    const offsets = [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5];
+    const pts = [];
+    for (const off of offsets) {
+      const y = Math.max(-5.0, centerYieldPct + off);
+      const p = Object.assign({}, basePayload, { yield_pct: y });
+      delete p.clean_price;
+      try {
+        const res = await fetch("/api/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
+        if (res.ok) {
+          const d = await res.json();
+          pts.push({ y, p: d.clean_per_100 });
+        }
+      } catch (_) {}
+    }
+    if (pts.length < 2) { $("#py-status").textContent = "Unavailable"; return; }
+    $("#py-status").textContent = "7 /api/price points";
+    const w = 720, h = 210, padL = 56, padR = 20, padT = 16, padB = 32;
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    const minY = Math.min(...pts.map((d) => d.y)), maxY = Math.max(...pts.map((d) => d.y));
+    const minP = Math.min(...pts.map((d) => d.p)), maxP = Math.max(...pts.map((d) => d.p));
+    const spanY = Math.max(1e-6, maxY - minY), spanP = Math.max(1e-6, maxP - minP);
+    const mapX = (y) => padL + ((y - minY) / spanY) * (w - padL - padR);
+    const mapY = (p) => padT + (1 - (p - minP) / spanP) * (h - padT - padB);
+    const pathD = pts.map((pt, i) => (i === 0 ? "M" : "L") + mapX(pt.y).toFixed(1) + "," + mapY(pt.p).toFixed(1)).join(" ");
+    svg.appendChild(svgEl("path", { d: pathD, fill: "none", stroke: "#a855f7", "stroke-width": "3", "stroke-linecap": "round" }));
+    pts.forEach((pt) => {
+      const c = svgEl("circle", { cx: mapX(pt.y), cy: mapY(pt.p), r: 5, fill: pt.y === centerYieldPct ? "#22c55e" : "#a855f7" });
+      c.addEventListener("mousemove", (e) => showTip(e, ["Yield: " + fmt(pt.y, 3) + "%", "Clean: " + fmt(pt.p, 6)]));
+      c.addEventListener("mouseleave", hideTip);
+      svg.appendChild(c);
+      const lbl = svgEl("text", { x: mapX(pt.y), y: h - 10, "text-anchor": "middle", fill: "var(--muted)", "font-size": "10" });
+      lbl.textContent = pt.y.toFixed(2) + "%";
+      svg.appendChild(lbl);
+    });
   }
 
   function renderTable(table, headers, rows, leftCols = 0) {
@@ -353,7 +683,14 @@
       r.forEach((val, i) => {
         const td = document.createElement("td");
         if (i < leftCols) td.className = "left";
-        td.textContent = val;
+        if (val && typeof val === "object" && val.pill) {
+          const sp = document.createElement("span");
+          sp.className = "pill " + val.pill;
+          sp.textContent = val.text;
+          td.appendChild(sp);
+        } else {
+          td.textContent = String(val);
+        }
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
@@ -361,23 +698,27 @@
     table.append(thead, tbody);
   }
 
+  document.querySelectorAll("#shock-toggles .chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const bp = Number(btn.dataset.bp);
+      if (activeShocks.has(bp)) { activeShocks.delete(bp); btn.classList.remove("active"); }
+      else { activeShocks.add(bp); btn.classList.add("active"); }
+      if (lastPriceData) drawShockChart(lastPriceData.shocks);
+    });
+  });
+
   $("#price-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     clearFieldErrors();
     $("#price-err").style.display = "none";
+    $("#price-status").textContent = "Calculating...";
     const fd = new FormData(e.target);
     const mode = fd.get("mode");
     const payload = {
-      issue: fd.get("issue"),
-      maturity: fd.get("maturity"),
-      settle: fd.get("settle"),
-      face: Number(fd.get("face")),
-      coupon_pct: Number(fd.get("coupon_pct")),
-      freq: fd.get("freq"),
-      day_count: fd.get("day_count"),
-      bdc: fd.get("bdc"),
-      calendar: fd.get("calendar"),
-      eom: fd.get("eom") === "true"
+      issue: fd.get("issue"), maturity: fd.get("maturity"), settle: fd.get("settle"),
+      face: Number(fd.get("face")), coupon_pct: Number(fd.get("coupon_pct")),
+      freq: fd.get("freq"), day_count: fd.get("day_count"),
+      bdc: fd.get("bdc"), calendar: fd.get("calendar"), eom: fd.get("eom") === "true"
     };
     if (mode === "YIELD") payload.yield_pct = Number(fd.get("yield_pct"));
     else if (mode === "PRICE_TO_YIELD") payload.clean_price = Number(fd.get("clean_price"));
@@ -389,19 +730,30 @@
     try {
       const res = await fetch("/api/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const data = await res.json();
-      if (!res.ok) { showPriceError(data.error || {}); $("#price-out").classList.add("hidden"); return; }
-      $("#price-out").classList.remove("hidden");
-      const cards = $("#price-cards"); clear(cards);
+      $("#price-status").textContent = "";
+      if (!res.ok) { showPriceError(data.error || {}); $("#price-results").classList.add("hidden"); return; }
+      lastPriceData = data;
+      $("#price-empty").classList.add("hidden");
+      $("#price-results").classList.remove("hidden");
+      const kpis = $("#price-kpis"); clear(kpis);
       const r = data.risk;
-      const riskLabel = r.effective ? "Effective " : "";
-      addCard(cards, "Clean (per 100)", fmt(data.clean_per_100, 8));
-      addCard(cards, "Dirty (per 100)", fmt(data.dirty_per_100, 8));
-      addCard(cards, "Accrued (per 100)", fmt(data.accrued_per_100, 8));
-      addCard(cards, data.ytm ? "Solved YTM (%)" : "Yield (%)", fmt(data.ytm ? data.ytm.yield_pct : data.yield_pct, 6));
-      addCard(cards, riskLabel + "Mod Duration", fmt(r.modified_duration_years, 6));
-      addCard(cards, riskLabel + "Convexity", fmt(r.convexity_years_squared, 6));
-      addCard(cards, riskLabel + "DV01 (per 100)", fmt(r.dv01_per_100, 6));
-      addCard(cards, "Price Elasticity", r.elasticity_defined ? fmt(r.price_yield_elasticity, 6) : "N/A (y=0)");
+      const effBadge = r.effective ? "Effective" : "Analytic";
+      const effCls = r.effective ? "warn" : "accent";
+      const parBadge = Math.abs(data.clean_per_100 - 100) < 1e-6 ? ["par", "up"] : (data.clean_per_100 > 100 ? ["premium", "accent"] : ["discount", "warn"]);
+      addKpi(kpis, "Clean (per 100)", fmt(data.clean_per_100, 8), parBadge[0], parBadge[1]);
+      addKpi(kpis, "Dirty (per 100)", fmt(data.dirty_per_100, 8));
+      addKpi(kpis, "Accrued (per 100)", fmt(data.accrued_per_100, 8));
+      addKpi(kpis, data.ytm ? "Solved YTM (%)" : "Yield (%)", fmt(data.ytm ? data.ytm.yield_pct : data.yield_pct, 6));
+      addKpi(kpis, (r.effective ? "Effective " : "") + "Mod Duration", fmt(r.modified_duration_years, 6), effBadge, effCls);
+      addKpi(kpis, (r.effective ? "Effective " : "") + "Convexity", fmt(r.convexity_years_squared, 6), effBadge, effCls);
+      addKpi(kpis, (r.effective ? "Effective " : "") + "DV01 (/100)", fmt(r.dv01_per_100, 6));
+      addKpi(kpis, "Price Elasticity", r.elasticity_defined ? fmt(r.price_yield_elasticity, 6) : "N/A (y=0)");
+
+      $("#cf-count-pill").textContent = data.cash_flows.length + " flows";
+      drawCfChart(data.cash_flows);
+      drawShockChart(data.shocks);
+      drawPriceYieldCurve(payload, data.ytm ? data.ytm.yield_pct : data.yield_pct);
+
       renderTable($("#shock-table"),
         ["Shock (bp)", "Full Reprice", "Abs Chg", "Pct Chg%", "Dur Est", "Dur+Conv Est", "D+C Error"],
         data.shocks.map((s) => [fmt(s.shock_bp, 1), fmt(s.shocked_clean, 6), fmt(s.abs_change, 6), fmt(s.pct_change, 4), fmt(s.dur_est, 6), fmt(s.dur_conv_est, 6), fmt(s.dur_conv_error, 6)]));
@@ -409,77 +761,196 @@
         ["Period", "Pay Date", "Cash Flow", "Tau", "DF", "PV (per 100)"],
         data.cash_flows.map((c) => [String(c.period), c.payment_date, fmt(c.cash_flow, 4), fmt(c.tau, 6), fmt(c.df, 8), fmt(c.pv_per_100, 6)]), 2);
     } catch (err) {
+      $("#price-status").textContent = "";
       showPriceError({ code: "NETWORK_ERROR", message: String(err) });
     }
   });
 
   const dz = $("#dropzone"), fi = $("#batch-file");
   dz.addEventListener("click", () => fi.click());
+  dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fi.click(); } });
   dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
   dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
   dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("drag"); if (e.dataTransfer.files[0]) uploadCsv(e.dataTransfer.files[0]); });
   fi.addEventListener("change", () => { if (fi.files[0]) uploadCsv(fi.files[0]); });
+
+  function drawDonut(priced, warned, rejected) {
+    const svg = $("#donut-chart");
+    clear(svg);
+    const w = 360, h = 220, cx = 105, cy = 110, r = 68;
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    const total = Math.max(1, priced + warned + rejected);
+    const circ = 2 * Math.PI * r;
+    const slices = [["PRICED", priced, "#22c55e"], ["WARNED", warned, "#eab308"], ["REJECTED", rejected, "#f43f5e"]];
+    let offset = 0;
+    slices.forEach(([name, count, col], i) => {
+      const len = (count / total) * circ;
+      if (len > 0) {
+        const seg = svgEl("circle", { cx, cy, r, fill: "none", stroke: col, "stroke-width": "24", "stroke-dasharray": len + " " + circ, "stroke-dashoffset": -offset, transform: "rotate(-90 " + cx + " " + cy + ")" });
+        seg.addEventListener("mousemove", (e) => showTip(e, [name + ": " + count + " (" + ((count * 100) / total).toFixed(1) + "%)"]));
+        seg.addEventListener("mouseleave", hideTip);
+        svg.appendChild(seg);
+        offset += len;
+      }
+      svg.appendChild(svgEl("circle", { cx: 215, cy: 76 + i * 32, r: 5, fill: col }));
+      const lbl = svgEl("text", { x: 228, y: 80 + i * 32, fill: "var(--text)", "font-size": "12" });
+      lbl.textContent = name + ": " + count;
+      svg.appendChild(lbl);
+    });
+    const center = svgEl("text", { x: cx, y: cy + 5, "text-anchor": "middle", fill: "var(--text)", "font-size": "16", "font-weight": "700" });
+    center.textContent = String(priced + warned + rejected);
+    svg.appendChild(center);
+  }
+
+  function drawRejHistogram(hist) {
+    const svg = $("#rej-bar-chart");
+    clear(svg);
+    const items = (hist || []).slice(0, 8);
+    const h = Math.max(160, items.length * 26 + 24), w = 440;
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    svg.setAttribute("height", String(h));
+    if (items.length === 0) {
+      const t = svgEl("text", { x: 20, y: 40, fill: "var(--muted)", "font-size": "12" });
+      t.textContent = "Zero rejections in this batch.";
+      svg.appendChild(t);
+      return;
+    }
+    const maxC = Math.max(1, ...items.map((x) => x.count));
+    items.forEach((it, i) => {
+      const y = 14 + i * 26;
+      const lbl = svgEl("text", { x: 195, y: y + 13, "text-anchor": "end", fill: "var(--muted)", "font-size": "10.5" });
+      lbl.textContent = it.code;
+      svg.appendChild(lbl);
+      const bw = Math.max(6, (it.count / maxC) * 190);
+      svg.appendChild(svgEl("rect", { x: 204, y: y + 2, width: bw, height: 14, rx: 7, fill: "#f43f5e" }));
+      const val = svgEl("text", { x: 204 + bw + 6, y: y + 13, fill: "var(--text)", "font-size": "11" });
+      val.textContent = String(it.count);
+      svg.appendChild(val);
+    });
+  }
+
+  function renderRejectedTable() {
+    if (!lastBatchData) return;
+    const q = ($("#rej-search").value || "").toLowerCase();
+    const codeFilter = $("#rej-code-filter").value;
+    const sortBy = $("#rej-sort").value;
+    let rows = (lastBatchData.first_rejected || []).filter((r) => {
+      if (codeFilter && r.error_code !== codeFilter) return false;
+      if (q && !(String(r.bond_id).toLowerCase().includes(q) || String(r.message).toLowerCase().includes(q) || String(r.error_code).toLowerCase().includes(q))) return false;
+      return true;
+    });
+    rows = rows.slice().sort((a, b) => {
+      if (sortBy === "row_desc") return Number(b.row_number) - Number(a.row_number);
+      if (sortBy === "code_asc") return String(a.error_code).localeCompare(String(b.error_code));
+      return Number(a.row_number) - Number(b.row_number);
+    });
+    renderTable($("#rej-table"),
+      ["Row", "Bond ID", "Status", "Code", "Field", "Message", "Suggestion"],
+      rows.map((r) => [String(r.row_number), r.bond_id, { pill: "err", text: "REJECTED" }, r.error_code, r.field, r.message, r.suggestion]), 7);
+  }
+  $("#rej-search").addEventListener("input", renderRejectedTable);
+  $("#rej-code-filter").addEventListener("change", renderRejectedTable);
+  $("#rej-sort").addEventListener("change", renderRejectedTable);
+  $("#copy-digest").addEventListener("click", () => copyText($("#batch-digest").textContent, $("#copy-digest")));
 
   async function uploadCsv(file) {
     $("#batch-err").style.display = "none";
     const status = $("#batch-status");
     status.textContent = "Processing " + file.name + "...";
     status.style.display = "block";
-    $("#batch-out").classList.add("hidden");
+    $("#batch-results").classList.add("hidden");
     try {
       const text = await file.text();
       const res = await fetch("/api/batch", { method: "POST", headers: { "Content-Type": "text/csv; charset=utf-8" }, body: text });
       const data = await res.json();
       status.style.display = "none";
-      if (!res.ok) { showErr($("#batch-err"), data.error || {}); return; }
-      $("#batch-out").classList.remove("hidden");
-      const cards = $("#batch-cards"); clear(cards);
-      addCard(cards, "Total Rows", String(data.total_rows));
-      addCard(cards, "Priced (clean)", String(data.priced_clean));
-      addCard(cards, "Warned", String(data.priced_with_warnings));
-      addCard(cards, "Rejected", String(data.rejected));
-      addCard(cards, "Total Time (ms)", fmt(data.timings_ms.total_ms, 1));
-      addDigestCard(cards, data.results_digest);
+      if (!res.ok) { showErrBanner($("#batch-err"), data.error || {}); return; }
+      lastBatchData = data;
+      $("#batch-results").classList.remove("hidden");
+      const kpis = $("#batch-kpis"); clear(kpis);
+      const rps = data.timings_ms.total_ms > 0 ? (data.total_rows * 1000.0 / data.timings_ms.total_ms) : 0;
+      addKpi(kpis, "Total Rows", String(data.total_rows));
+      addKpi(kpis, "Priced (clean)", String(data.priced_clean), "PRICED", "up");
+      addKpi(kpis, "Warned", String(data.priced_with_warnings), "WARNED", "warn");
+      addKpi(kpis, "Rejected", String(data.rejected), "REJECTED", "err");
+      addKpi(kpis, "Time (ms)", fmt(data.timings_ms.total_ms, 1));
+      addKpi(kpis, "Throughput", fmt(rps, 0) + " /s");
+      $("#batch-digest").textContent = data.results_digest || "";
+
       const dl = $("#batch-downloads"); clear(dl);
       [["Download priced_bonds.csv", data.downloads.priced], ["Download all rejected", data.downloads.rejected]].forEach(([lbl, href]) => {
         const a = document.createElement("a"); a.className = "btn"; a.href = href; a.textContent = lbl; dl.appendChild(a);
       });
-      renderTable($("#rej-table"),
-        ["Row", "Bond ID", "Code", "Field", "Message", "Suggestion"],
-        (data.first_rejected || []).map((r) => [String(r.row_number), r.bond_id, r.error_code, r.field, r.message, r.suggestion]), 6);
+
+      drawDonut(data.priced_clean, data.priced_with_warnings, data.rejected);
+      drawRejHistogram(data.rejection_histogram || []);
+
+      const cf = $("#rej-code-filter"); clear(cf);
+      const allOpt = document.createElement("option"); allOpt.value = ""; allOpt.textContent = "All codes"; cf.appendChild(allOpt);
+      [...new Set((data.first_rejected || []).map((r) => r.error_code))].sort().forEach((c) => {
+        const opt = document.createElement("option"); opt.value = c; opt.textContent = c; cf.appendChild(opt);
+      });
+      renderRejectedTable();
     } catch (err) {
       status.style.display = "none";
-      showErr($("#batch-err"), { code: "UPLOAD_ERROR", message: String(err) });
+      showErrBanner($("#batch-err"), { code: "UPLOAD_ERROR", message: String(err) });
     }
   }
 
-  async function loadCurves() {
-    try {
-      const res = await fetch("/api/curves");
-      if (!res.ok) return;
-      const data = await res.json();
-      const sel = $("#curve-select");
-      if (!sel || !Array.isArray(data.curves) || data.curves.length === 0) return;
-      clear(sel);
-      data.curves.forEach((name) => {
-        const opt = document.createElement("option");
-        opt.value = name;
-        opt.textContent = name;
-        sel.appendChild(opt);
-      });
-    } catch (_) {}
+  function showErrBanner(el, errObj) {
+    el.style.display = "block";
+    clear(el);
+    const strong = document.createElement("strong");
+    strong.textContent = "[" + (errObj.code || "ERROR") + "]" + (errObj.field ? " (" + errObj.field + ")" : "") + ": ";
+    el.appendChild(strong);
+    el.appendChild(document.createTextNode((errObj.message || "Request failed") + (errObj.suggestion ? " — " + errObj.suggestion : "")));
   }
 
-  async function refreshAbout() {
+  function drawProofPerfChart() {
+    const svg = $("#proof-perf-chart");
+    clear(svg);
+    const w = 440, h = 155;
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    const bars = [["1T Warm (50k)", 8569, "#64748b"], ["8T Warm (50k)", 40782, "#a855f7"], ["8T Warm (1M)", 43098, "#22c55e"]];
+    bars.forEach(([lbl, val, col], i) => {
+      const y = 18 + i * 42;
+      const t = svgEl("text", { x: 118, y: y + 14, "text-anchor": "end", fill: "var(--muted)", "font-size": "11" });
+      t.textContent = lbl;
+      svg.appendChild(t);
+      const bw = (val / 45000) * 230;
+      svg.appendChild(svgEl("rect", { x: 126, y: y + 2, width: bw, height: 18, rx: 9, fill: col }));
+      const vt = svgEl("text", { x: 126 + bw + 8, y: y + 15, fill: "var(--text)", "font-size": "11", "font-weight": "600" });
+      vt.textContent = val.toLocaleString() + " /s";
+      svg.appendChild(vt);
+    });
+  }
+
+  async function init() {
+    updateCliPreview();
     try {
-      const res = await fetch("/api/about");
-      const data = await res.json();
-      $("#about-summary").textContent = data.summary || "";
-      $("#about-digest").textContent = data.last_digest || "none yet";
+      const h = await fetch("/api/health");
+      if (h.ok) {
+        const d = await h.json();
+        $("#health-pill").className = "pill up";
+        $("#health-pill").textContent = d.status + " · v" + d.version;
+      }
+    } catch (_) {
+      $("#health-pill").className = "pill err";
+      $("#health-pill").textContent = "OFFLINE";
+    }
+    try {
+      const c = await fetch("/api/curves");
+      if (c.ok) {
+        const d = await c.json();
+        const sel = $("#curve-select");
+        if (sel && Array.isArray(d.curves) && d.curves.length > 0) {
+          clear(sel);
+          d.curves.forEach((n) => { const o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
+        }
+      }
     } catch (_) {}
   }
-  loadCurves();
-  refreshAbout();
+  init();
 })();
 </script>
 </body>

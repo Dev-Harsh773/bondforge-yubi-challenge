@@ -343,7 +343,17 @@ public final class BondForgeServer implements AutoCloseable {
         runs.put(runId, new BatchRunEntry(outDir, tempRoot, Instant.now()));
         lastDigest.set(res.resultsDigest());
 
-        List<Map<String, Object>> firstRejected = readFirstRejected(outDir.resolve("rejected_records.csv"), 25);
+        Map<String, Long> rejCounts = new LinkedHashMap<>();
+        List<Map<String, Object>> firstRejected = readRejectedAndHistogram(outDir.resolve("rejected_records.csv"), 25, rejCounts);
+        List<Map<String, Object>> histogram = rejCounts.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
+                .map(e -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("code", e.getKey());
+                    m.put("count", e.getValue());
+                    return m;
+                })
+                .toList();
 
         Map<String, Object> timings = new LinkedHashMap<>();
         timings.put("parse_ms", res.parseNs() / 1e6);
@@ -366,6 +376,7 @@ public final class BondForgeServer implements AutoCloseable {
         out.put("results_digest", res.resultsDigest());
         out.put("timings_ms", timings);
         out.put("first_rejected", firstRejected);
+        out.put("rejection_histogram", histogram);
         out.put("downloads", downloads);
         sendJson(ex, 200, out);
     }
@@ -398,7 +409,8 @@ public final class BondForgeServer implements AutoCloseable {
         sendBytes(ex, 200, "text/csv; charset=utf-8", bytes);
     }
 
-    private static List<Map<String, Object>> readFirstRejected(Path rejCsv, int limit) throws IOException {
+    private static List<Map<String, Object>> readRejectedAndHistogram(
+            Path rejCsv, int limit, Map<String, Long> histogram) throws IOException {
         List<Map<String, Object>> rows = new ArrayList<>();
         if (!Files.isRegularFile(rejCsv)) {
             return rows;
@@ -407,17 +419,18 @@ public final class BondForgeServer implements AutoCloseable {
         try (Reader r = Files.newBufferedReader(rejCsv, StandardCharsets.UTF_8);
              CSVParser p = fmt.parse(r)) {
             for (CSVRecord rec : p) {
-                if (rows.size() >= limit) {
-                    break;
+                String code = rec.get("code");
+                histogram.merge(code, 1L, Long::sum);
+                if (rows.size() < limit) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("row_number", rec.get("row_number"));
+                    m.put("bond_id", rec.get("bond_id"));
+                    m.put("error_code", code);
+                    m.put("field", rec.get("field"));
+                    m.put("message", rec.get("message"));
+                    m.put("suggestion", rec.get("suggestion"));
+                    rows.add(m);
                 }
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("row_number", rec.get("row_number"));
-                m.put("bond_id", rec.get("bond_id"));
-                m.put("error_code", rec.get("code"));
-                m.put("field", rec.get("field"));
-                m.put("message", rec.get("message"));
-                m.put("suggestion", rec.get("suggestion"));
-                rows.add(m);
             }
         }
         return rows;
