@@ -263,6 +263,42 @@ class ApiServerTest {
         // Verify static UI uses textContent and never innerHTML
         HttpResponse<String> ui = get("/");
         assertFalse(ui.body().contains("innerHTML"));
+        assertTrue(ui.body().contains("Demo front end for the BondForge engine. The CLI and batch pipeline are the primary interface."));
+        assertTrue(ui.body().contains("Load example:"));
+        assertTrue(ui.body().contains("Download all rejected"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void curvesEndpointReturnsAllowlistAndRejectsTraversal() throws Exception {
+        HttpResponse<String> res = get("/api/curves");
+        assertEquals(200, res.statusCode());
+        Map<String, Object> m = JsonCodec.parseObject(res.body());
+        List<String> curves = (List<String>) m.get("curves");
+        assertTrue(curves.contains("curve_sample.csv"));
+        assertFalse(curves.contains("bonds_sample.csv"));
+
+        assertEquals(404, get("/api/curves/../pom.xml").statusCode());
+        assertEquals(404, get("/api/curves/curve_sample.csv").statusCode());
+    }
+
+    @Test
+    void nonAllowlistedCurveFileRejectedWith400() throws Exception {
+        String nonCurve = """
+                {"issue":"2024-01-15","maturity":"2029-01-15","settle":"2025-01-15",
+                 "face":100,"coupon_pct":5.0,"curve_file":"bonds_sample.csv"}
+                """;
+        HttpResponse<String> r1 = postJson("/api/price", nonCurve);
+        assertEquals(400, r1.statusCode());
+        assertTrue(r1.body().contains("CURVE_FILE_NOT_FOUND"));
+
+        String traversal = """
+                {"issue":"2024-01-15","maturity":"2029-01-15","settle":"2025-01-15",
+                 "face":100,"coupon_pct":5.0,"curve_file":"../pom.xml"}
+                """;
+        HttpResponse<String> r2 = postJson("/api/price", traversal);
+        assertEquals(400, r2.statusCode());
+        assertTrue(r2.body().contains("INVALID_CURVE_FILE"));
     }
 
     @Test

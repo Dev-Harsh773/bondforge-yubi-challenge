@@ -135,6 +135,10 @@ public final class BondForgeServer implements AutoCloseable {
                 body.put("summary", EngineInfo.summary());
                 body.put("last_digest", lastDigest.get());
                 sendJson(ex, 200, body);
+            } else if ("GET".equals(method) && "/api/curves".equals(path)) {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("curves", listAllowedCurves());
+                sendJson(ex, 200, body);
             } else if ("POST".equals(method) && "/api/price".equals(path)) {
                 handlePrice(ex);
             } else if ("POST".equals(method) && "/api/batch".equals(path)) {
@@ -419,21 +423,34 @@ public final class BondForgeServer implements AutoCloseable {
         return rows;
     }
 
-    private static Path resolveSampleCurve(String rawName) {
+    private static List<String> listAllowedCurves() throws IOException {
+        Path base = Path.of("data/sample").toAbsolutePath().normalize();
+        if (!Files.isDirectory(base)) {
+            return List.of();
+        }
+        try (var stream = Files.list(base)) {
+            return stream
+                    .filter(Files::isRegularFile)
+                    .map(p -> p.getFileName().toString())
+                    .filter(name -> name.toLowerCase(Locale.ROOT).contains("curve") && name.endsWith(".csv"))
+                    .sorted()
+                    .toList();
+        }
+    }
+
+    private static Path resolveSampleCurve(String rawName) throws IOException {
         String name = rawName.trim();
         if (name.contains("/") || name.contains("\\") || name.contains("..")) {
             throw new PricingException("INVALID_CURVE_FILE", "curve_file",
                     "Curve file must be a file name inside data/sample, got: " + name,
-                    "Use a curve file name such as curve_sample.csv");
+                    "Use an allowlisted curve file such as curve_sample.csv");
         }
-        Path base = Path.of("data/sample").toAbsolutePath().normalize();
-        Path resolved = base.resolve(name).normalize();
-        if (!resolved.startsWith(base) || !Files.isRegularFile(resolved)) {
+        if (!listAllowedCurves().contains(name)) {
             throw new PricingException("CURVE_FILE_NOT_FOUND", "curve_file",
-                    "Curve file not found in data/sample: " + name,
-                    "Use curve_sample.csv");
+                    "Curve file not in data/sample allowlist: " + name,
+                    "Choose a curve returned by /api/curves");
         }
-        return resolved;
+        return Path.of("data/sample").toAbsolutePath().normalize().resolve(name).normalize();
     }
 
     private static LocalDate resolveSettlement(Map<String, Object> req, HolidayCalendar cal, LocalDate issue) {
