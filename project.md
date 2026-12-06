@@ -610,10 +610,10 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 
 | Metric | Value | Command |
 |---|---|---|
-| Fresh-clone cold `make run` time | TBD | |
-| `make test` result | TBD | |
-| SUBMISSION.md word count | TBD | |
-| Final commit SHA | TBD | |
+| Fresh-clone cold `make run` time | `57.21 s` total (`44.92 s` cold `docker build --no-cache` + `12.30 s` `selfcheck`, `D4 = 893b4edfe5ad75c6...`, `SELFCHECK PASS`) | `git clone` -> `docker build --no-cache` + `docker run --rm bondforge-fresh:1.0.0` |
+| `make test` result | `183 / 183 / 0` (`Failures: 0, Errors: 0, Skipped: 0`) | `docker build --target test-builder -t bondforge-test:1.0.0 . && docker run --rm bondforge-test:1.0.0 mvn test` |
+| SUBMISSION.md word count | `791` words (`<= 800` limit) | `wc -w SUBMISSION.md` |
+| Time ledger (per section vs box) | S1: ~14m / 25m \| S2: ~12m / 25m \| S3: ~12m / 25m \| S4+addendum: ~42m / 55m \| S5: ~10m / 40m | B7 timestamps |
 
 ## B6. Open questions
 
@@ -630,9 +630,9 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | 1 | 2026-12-06 12:01 IST | | 46/46 tests pass, Docker pipeline green |
 | 2 | 2026-12-06 12:13 IST | | 119/119 tests pass (73 new), cold build 90.40 s |
 | 3 | 2026-12-06 12:25 IST | | 150/150 tests pass (31 new), cold build+selfcheck 126.84 s, Cut List #1 applied |
-| 4 | 2026-12-06 13:07 IST | | 180/180 tests pass, unified production pricer (`D3`), `GLD-0135` & `Thirty360.USA` fixed, 309/320 strict + 11 proven Cat-3 exemptions, 4.43x 8T speedup |
-| 5 | | | |
+| 4 | 2026-12-06 13:07 IST | 2026-12-06 13:13 IST | 180/180 tests pass, unified production pricer (`D3`), `GLD-0135` & `Thirty360.USA` fixed, 309/320 strict + 11 proven Cat-3 exemptions, 4.43x 8T speedup |
+| 5 | 2026-12-06 13:23 IST | | 183/183 tests pass, `317/320` strict + 3 `ZERO_ICMA` exemptions (`D4`), lean cold build `46.50 s`, fresh-clone `57.21 s`, `SUBMISSION.md` `791` words, `DEFENSE.md` complete |
 
 ## B8. Defense Prep Sheet (filled in Section 5)
 
-_To be written in Section 5._
+See [DEFENSE.md](DEFENSE.md) for the complete live defense study sheet (14 Q&As, 9 modified-constraint drills, numbers by heart, and real-bug summaries).
