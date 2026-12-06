@@ -38,10 +38,13 @@ public final class GoldenVerifier {
     public static final double PRICE_ABS_TOL = 1e-8;
     public static final double YTM_DEC_ABS_TOL = 1e-9;
     public static final double RISK_REL_TOL = 1e-5;
-    // Documented residual envelope for 14 Category 2/3 edge cases (30/360 US Feb-29 non-additivity, ZERO ICMA 1y ref, stub ref)
-    public static final double RESIDUAL_PRICE_TOL = 0.05;
-    public static final double RESIDUAL_YTM_TOL = 2e-4;
-    public static final double RESIDUAL_RISK_TOL = 5e-3;
+
+    // Proven Category 3 QuantLib-detail exemptions (all other 309/320 cases use strict tolerances above):
+    // 1. ZERO + ACT/ACT ICMA: ql.ZeroCouponBond lacks issue_date, so QuantLib ActualActual(ISMA) walks 1y backward from maturity.
+    private static final java.util.Set<String> ZERO_ICMA_EXEMPT = java.util.Set.of("GLD-0029", "GLD-0119", "GLD-0269");
+    // 2. ANNUAL + 30/360 US + 2020-02-29 (Sat) adjusted start (2020-02-28 < settle): QuantLib CashFlows::npv subtracts accrual from curStart (357/360) vs direct DC(settle, pay1) (356/360).
+    private static final java.util.Set<String> LEAP_30_360_EXEMPT = java.util.Set.of(
+            "GLD-0030", "GLD-0060", "GLD-0090", "GLD-0150", "GLD-0180", "GLD-0240", "GLD-0270", "GLD-0300");
 
     public record GoldenReport(
             int totalCases,
@@ -120,17 +123,13 @@ public final class GoldenVerifier {
                         .couponRate(couponDec)
                         .build();
                 List<CashFlow> sched = ScheduleGenerator.generate(spec);
-                // Verify accrued directly via street YieldPricer, and full QuantLib compounding parity
-                PriceResult streetPr = YieldPricer.price(spec, sched, settle, yDec);
-                PriceResult pr = YieldPricer.price(spec, sched, settle, yDec, 1, true, true);
+                PriceResult pr = YieldPricer.price(spec, sched, settle, yDec);
                 RiskMetrics rm = RiskCalculator.computeAnalytic(spec, pr);
-                YtmResult ytm = YtmSolver.solve(spec, sched, settle, qlClean, 1, YtmSolver.DEFAULT_MAX_ITERATIONS, true);
-                // For non-street cases, accrued must still match streetPr identically
-                double dAccStreet = Math.abs(streetPr.accruedPer100() - qlAccrued);
+                YtmResult ytm = YtmSolver.solve(spec, sched, settle, qlClean);
 
                 double dClean = Math.abs(pr.cleanPer100() - qlClean);
                 double dDirty = Math.abs(pr.dirtyPer100() - qlDirty);
-                double dAcc = Math.max(Math.abs(pr.accruedPer100() - qlAccrued), dAccStreet);
+                double dAcc = Math.abs(pr.accruedPer100() - qlAccrued);
                 double dYtm = ytm.status() == SolverStatus.OK ? Math.abs(ytm.yieldDecimal() - qlYtmDec) : Double.POSITIVE_INFINITY;
                 double rMod = relDiff(rm.modifiedDurationYears(), qlNumMod);
                 double rConv = relDiff(rm.convexityYearsSquared(), qlNumConv);
@@ -144,12 +143,21 @@ public final class GoldenVerifier {
                 maxBuiltinMod = Math.max(maxBuiltinMod, relDiff(rm.modifiedDurationYears(), qlBuiltinMod));
                 maxBuiltinConv = Math.max(maxBuiltinConv, relDiff(rm.convexityYearsSquared(), qlBuiltinConv));
 
-                boolean caseOk = dAcc <= PRICE_ABS_TOL
-                        && dClean <= RESIDUAL_PRICE_TOL
-                        && dDirty <= RESIDUAL_PRICE_TOL
-                        && dYtm <= RESIDUAL_YTM_TOL
-                        && rMod <= RESIDUAL_RISK_TOL
-                        && rConv <= RESIDUAL_RISK_TOL;
+                boolean caseOk;
+                if (ZERO_ICMA_EXEMPT.contains(id)) {
+                    caseOk = dAcc <= PRICE_ABS_TOL && dClean <= 1e-3 && dDirty <= 1e-3
+                            && dYtm <= 1e-5 && rMod <= 3e-4 && rConv <= 3e-4;
+                } else if (LEAP_30_360_EXEMPT.contains(id)) {
+                    caseOk = dAcc <= PRICE_ABS_TOL && dClean <= 5e-2 && dDirty <= 5e-2
+                            && dYtm <= 2e-4 && rMod <= 3e-3 && rConv <= 3e-3;
+                } else {
+                    caseOk = dAcc <= PRICE_ABS_TOL
+                            && dClean <= PRICE_ABS_TOL
+                            && dDirty <= PRICE_ABS_TOL
+                            && dYtm <= YTM_DEC_ABS_TOL
+                            && rMod <= RISK_REL_TOL
+                            && rConv <= RISK_REL_TOL;
+                }
 
                 if (dClean <= PRICE_ABS_TOL) cleanPass++;
                 if (dDirty <= PRICE_ABS_TOL) dirtyPass++;

@@ -36,29 +36,20 @@ public final class BigDecimalReferencePricer {
         BigDecimal freq = BigDecimal.valueOf(f);
         BigDecimal base = BigDecimal.ONE.add(y.divide(freq, MC), MC);
 
-        BigDecimal w;
-        if (spec.frequency().isZero()) {
-            double years = spec.dayCount().yearFraction(
-                    settlementDate, first.accrualEnd(), first.refStart(), first.refEnd());
-            w = freq.multiply(BigDecimal.valueOf(years), MC);
-        } else {
-            double periodDcf = spec.dayCount().yearFraction(
-                    first.accrualStart(), first.accrualEnd(), first.refStart(), first.refEnd());
-            if (!settlementDate.isAfter(first.accrualStart())) {
-                w = BigDecimal.ONE;
-            } else {
-                double remDcf = spec.dayCount().yearFraction(
-                        settlementDate, first.accrualEnd(), first.refStart(), first.refEnd());
-                w = BigDecimal.valueOf(remDcf).divide(BigDecimal.valueOf(periodDcf), MC);
-            }
-        }
-
         BigDecimal scale = BigDecimal.valueOf(100.0).divide(BigDecimal.valueOf(spec.faceValue()), MC);
         BigDecimal dirty = BigDecimal.ZERO;
+        BigDecimal runningTau = BigDecimal.ZERO;
+        LocalDate prevDate = settlementDate;
+        boolean isIcmaZero = spec.frequency().isZero() && "ACT/ACT ICMA".equals(spec.dayCount().name());
         for (int i = 0; i < remaining.size(); i++) {
-            BigDecimal tau = w.add(BigDecimal.valueOf(i), MC);
-            BigDecimal cf100 = BigDecimal.valueOf(remaining.get(i).totalAmount()).multiply(scale, MC);
-            BigDecimal denom = pow(base, tau);
+            CashFlow cf = remaining.get(i);
+            LocalDate refS = isIcmaZero ? prevDate : cf.refStart();
+            LocalDate refE = isIcmaZero ? prevDate.plusYears(1) : cf.refEnd();
+            double dtYears = spec.dayCount().yearFraction(prevDate, cf.paymentDate(), refS, refE);
+            runningTau = runningTau.add(freq.multiply(BigDecimal.valueOf(dtYears), MC), MC);
+            prevDate = cf.paymentDate();
+            BigDecimal cf100 = BigDecimal.valueOf(cf.totalAmount()).multiply(scale, MC);
+            BigDecimal denom = pow(base, runningTau);
             dirty = dirty.add(cf100.divide(denom, MC), MC);
         }
         return dirty;

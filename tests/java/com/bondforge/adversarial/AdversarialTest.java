@@ -250,4 +250,84 @@ class AdversarialTest {
         assertEquals(1, res.totalRows());
         assertEquals(1, res.pricedCleanCount() + res.rejectedCount());
     }
+
+    @Test
+    void headerOnlyCsvThrowsCodedFileValidationException() throws IOException {
+        Path csv = tempDir.resolve("header_only_2.csv");
+        Files.writeString(csv,
+                "bond_id,face_value,coupon_rate_pct,issue_date,maturity_date,settlement_date,market_yield_pct\n",
+                StandardCharsets.UTF_8);
+        FileValidationException ex = assertThrows(FileValidationException.class, () ->
+                BatchRunner.run(new BatchConfig(csv, null, null, tempDir.resolve("h_out"), null, 2, 100, false, 0.0)));
+        assertTrue(ex.getMessage().contains("zero data rows"));
+    }
+
+    @Test
+    void singleRowCsvPricesCleanlyWithDigest() throws IOException {
+        Path csv = tempDir.resolve("one_row_2.csv");
+        Files.writeString(csv,
+                "bond_id,face_value,coupon_rate_pct,issue_date,maturity_date,settlement_date,market_yield_pct\n"
+                        + "ONE-1,1000,5.0,2022-01-15,2027-01-15,2022-01-15,5.0\n",
+                StandardCharsets.UTF_8);
+        Path outDir = tempDir.resolve("one_out");
+        BatchResult res = BatchRunner.run(new BatchConfig(csv, null, null, outDir, null, 2, 100, false, 0.0));
+        assertEquals(1, res.totalRows());
+        assertEquals(1, res.pricedCleanCount());
+        assertTrue(Files.exists(outDir.resolve("results_digest.txt")));
+    }
+
+    @Test
+    void duplicateHeadersThrowCodedFileValidationException() throws IOException {
+        Path csv = tempDir.resolve("dup_headers.csv");
+        Files.writeString(csv,
+                "bond_id,bond_id,face_value,coupon_rate_pct,issue_date,maturity_date,settlement_date,market_yield_pct\n"
+                        + "DUP-H1,DUP-H1,1000,5.0,2022-01-15,2027-01-15,2022-01-15,5.0\n",
+                StandardCharsets.UTF_8);
+        FileValidationException ex = assertThrows(FileValidationException.class, () ->
+                BatchRunner.run(new BatchConfig(csv, null, null, tempDir.resolve("duph_out"), null, 1, 100, false, 0.0)));
+        assertTrue(ex.getMessage().contains("Duplicate column header"));
+    }
+
+    @Test
+    void unicodeAndCsvInjectionPrefixBondIdHandledSafely() throws IOException {
+        Path csv = tempDir.resolve("unicode_inj.csv");
+        String unicodeId = "=€-日本";
+        Files.writeString(csv,
+                "bond_id,face_value,coupon_rate_pct,issue_date,maturity_date,settlement_date,market_yield_pct\n"
+                        + unicodeId + ",1000,5.0,2022-01-15,2027-01-15,2022-01-15,5.0\n",
+                StandardCharsets.UTF_8);
+        Path outDir = tempDir.resolve("uni_out");
+        BatchResult res = BatchRunner.run(new BatchConfig(csv, null, null, outDir, null, 1, 100, false, 0.0));
+        assertEquals(1, res.totalRows());
+        assertEquals(1, res.pricedCleanCount());
+        String resultsText = Files.readString(outDir.resolve("priced_bonds.csv"), StandardCharsets.UTF_8);
+        assertTrue(resultsText.contains(unicodeId));
+    }
+
+    @Test
+    void mixedLineEndingsParsedCleanly() throws IOException {
+        Path csv = tempDir.resolve("mixed_eol.csv");
+        Files.writeString(csv,
+                "bond_id,face_value,coupon_rate_pct,issue_date,maturity_date,settlement_date,market_yield_pct\r\n"
+                        + "EOL-1,1000,5.0,2022-01-15,2027-01-15,2022-01-15,5.0\n"
+                        + "EOL-2,1000,4.5,2022-01-15,2027-01-15,2022-01-15,4.5\r\n",
+                StandardCharsets.UTF_8);
+        BatchResult res = BatchRunner.run(new BatchConfig(csv, null, null, tempDir.resolve("eol_out"), null, 2, 100, false, 0.0));
+        assertEquals(2, res.totalRows());
+        assertEquals(2, res.pricedCleanCount());
+    }
+
+    @Test
+    void eomTrueSnapsMidMonthFirstCouponDateToMonthEnd() {
+        ScheduleSpec spec = ScheduleSpec.builder(LocalDate.of(2020, 2, 29), LocalDate.of(2025, 2, 28))
+                .firstCouponDate(LocalDate.of(2020, 9, 5))
+                .frequency(Frequency.QUARTERLY)
+                .dayCount(DC.get("ACT/365F"))
+                .businessDayConvention(BusinessDayConvention.MODIFIED_FOLLOWING)
+                .eom(true)
+                .build();
+        List<CashFlow> sched = ScheduleGenerator.generate(spec);
+        // 2020-09-05 snapped to EOM 2020-09-30 (Wednesday)
+        assertEquals(LocalDate.of(2020, 9, 30), sched.get(0).paymentDate());
+    }
 }

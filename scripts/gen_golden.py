@@ -39,7 +39,7 @@ def main() -> None:
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
     day_counts = [
-        ("30/360 US", lambda sched: ql.Thirty360(ql.Thirty360.NASD)),
+        ("30/360 US", lambda sched: ql.Thirty360(ql.Thirty360.USA)),
         ("30E/360", lambda sched: ql.Thirty360(ql.Thirty360.EurobondBasis)),
         ("ACT/360", lambda sched: ql.Actual360()),
         ("ACT/365F", lambda sched: ql.Actual365Fixed()),

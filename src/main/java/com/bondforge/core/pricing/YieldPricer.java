@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Stateless, thread-safe street-convention bond pricer from yield (A5.2).
+ * Stateless, thread-safe bond pricer from yield using sequential day-count compounding.
  * Uses {@link StrictMath} for platform-independent bit-reproducible results.
  */
 public final class YieldPricer {
@@ -34,7 +34,7 @@ public final class YieldPricer {
             LocalDate settlementDate,
             double yieldDecimal,
             int zeroCompoundingFreq) {
-        return price(spec, schedule, settlementDate, yieldDecimal, zeroCompoundingFreq, true, false);
+        return price(spec, schedule, settlementDate, yieldDecimal, zeroCompoundingFreq, true);
     }
 
     /**
@@ -48,21 +48,6 @@ public final class YieldPricer {
             double yieldDecimal,
             int zeroCompoundingFreq,
             boolean useStrictMath) {
-        return price(spec, schedule, settlementDate, yieldDecimal, zeroCompoundingFreq, useStrictMath, false);
-    }
-
-    /**
-     * Prices a bond using either A5.2 street convention ({@code quantLibCompounding=false}, default)
-     * or QuantLib sequential day-count compounding ({@code quantLibCompounding=true}) for golden parity.
-     */
-    public static PriceResult price(
-            ScheduleSpec spec,
-            List<CashFlow> schedule,
-            LocalDate settlementDate,
-            double yieldDecimal,
-            int zeroCompoundingFreq,
-            boolean useStrictMath,
-            boolean quantLibCompounding) {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(schedule, "schedule");
         Objects.requireNonNull(settlementDate, "settlementDate");
@@ -91,7 +76,6 @@ public final class YieldPricer {
 
         CashFlow first = remaining.get(0);
         double accruedCurrency = computeAccruedCurrency(spec, first, settlementDate);
-        double w = computeInitialPeriodFraction(spec, first, settlementDate, f);
         double scaleTo100 = 100.0 / spec.faceValue();
 
         List<CashFlowPv> pvs = new ArrayList<>(remaining.size());
@@ -100,17 +84,12 @@ public final class YieldPricer {
         LocalDate prevDate = settlementDate;
         for (int i = 0; i < remaining.size(); i++) {
             CashFlow cf = remaining.get(i);
-            double tau;
-            if (quantLibCompounding) {
-                LocalDate refS = (spec.frequency().isZero() && isIcma(spec)) ? prevDate : cf.refStart();
-                LocalDate refE = (spec.frequency().isZero() && isIcma(spec)) ? prevDate.plusYears(1) : cf.refEnd();
-                double dtYears = spec.dayCount().yearFraction(prevDate, cf.paymentDate(), refS, refE);
-                runningTau += f * dtYears;
-                tau = runningTau;
-                prevDate = cf.paymentDate();
-            } else {
-                tau = w + i;
-            }
+            LocalDate refS = (spec.frequency().isZero() && isIcma(spec)) ? prevDate : cf.refStart();
+            LocalDate refE = (spec.frequency().isZero() && isIcma(spec)) ? prevDate.plusYears(1) : cf.refEnd();
+            double dtYears = spec.dayCount().yearFraction(prevDate, cf.paymentDate(), refS, refE);
+            runningTau += f * dtYears;
+            double tau = runningTau;
+            prevDate = cf.paymentDate();
             double df = 1.0 / pow(base, tau, useStrictMath);
             double pvCurr = cf.totalAmount() * df;
             dirtyCurrency += pvCurr;
@@ -178,31 +157,6 @@ public final class YieldPricer {
         double dcfAccrued = spec.dayCount().yearFraction(
                 prevCoupon, settlementDate, firstRemaining.refStart(), firstRemaining.refEnd());
         return spec.faceValue() * spec.couponRate() * dcfAccrued;
-    }
-
-    private static double computeInitialPeriodFraction(
-            ScheduleSpec spec,
-            CashFlow firstRemaining,
-            LocalDate settlementDate,
-            int compoundingFreq) {
-        if (spec.frequency().isZero()) {
-            double yearsToMat = spec.dayCount().yearFraction(
-                    settlementDate, firstRemaining.accrualEnd(), firstRemaining.refStart(), firstRemaining.refEnd());
-            return compoundingFreq * yearsToMat;
-        }
-        LocalDate prevCoupon = firstRemaining.accrualStart();
-        LocalDate nextCoupon = firstRemaining.accrualEnd();
-        double periodDcf = spec.dayCount().yearFraction(
-                prevCoupon, nextCoupon, firstRemaining.refStart(), firstRemaining.refEnd());
-        if (periodDcf <= 0.0) {
-            return 0.0;
-        }
-        if (!settlementDate.isAfter(prevCoupon)) {
-            return 1.0;
-        }
-        double remDcf = spec.dayCount().yearFraction(
-                settlementDate, nextCoupon, firstRemaining.refStart(), firstRemaining.refEnd());
-        return remDcf / periodDcf;
     }
 
     private static boolean isIcma(ScheduleSpec spec) {

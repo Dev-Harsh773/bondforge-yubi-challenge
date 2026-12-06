@@ -45,17 +45,6 @@ public final class YtmSolver {
             double targetCleanPer100,
             int zeroCompoundingFreq,
             int maxIterations) {
-        return solve(spec, schedule, settlementDate, targetCleanPer100, zeroCompoundingFreq, maxIterations, false);
-    }
-
-    public static YtmResult solve(
-            ScheduleSpec spec,
-            List<CashFlow> schedule,
-            LocalDate settlementDate,
-            double targetCleanPer100,
-            int zeroCompoundingFreq,
-            int maxIterations,
-            boolean quantLibCompounding) {
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(schedule, "schedule");
         Objects.requireNonNull(settlementDate, "settlementDate");
@@ -69,7 +58,7 @@ public final class YtmSolver {
 
         // Leverage YieldPricer at y = 0.0 to validate settlement and extract exact taus, cash flows, and accrued.
         PriceResult baseZero = YieldPricer.price(
-                spec, schedule, settlementDate, 0.0, zeroCompoundingFreq, true, quantLibCompounding);
+                spec, schedule, settlementDate, 0.0, zeroCompoundingFreq, true);
         int f = baseZero.compoundingFrequency();
         double targetDirty = targetCleanPer100 + baseZero.accruedPer100();
         double scaleTo100 = 100.0 / spec.faceValue();

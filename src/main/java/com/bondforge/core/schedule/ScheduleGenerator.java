@@ -26,7 +26,11 @@ public final class ScheduleGenerator {
 
         int stepMonths = spec.frequency().monthsPerPeriod();
         boolean applyEom = spec.eom() && isEndOfMonth(spec.maturityDate());
-        LocalDate stopBoundary = spec.firstCouponDate() != null ? spec.firstCouponDate() : spec.issueDate();
+        LocalDate effectiveFirstCoupon = spec.firstCouponDate();
+        if (effectiveFirstCoupon != null && applyEom) {
+            effectiveFirstCoupon = effectiveFirstCoupon.withDayOfMonth(effectiveFirstCoupon.lengthOfMonth());
+        }
+        LocalDate stopBoundary = effectiveFirstCoupon != null ? effectiveFirstCoupon : spec.issueDate();
 
         List<LocalDate> backward = new ArrayList<>();
         backward.add(spec.maturityDate());
@@ -41,8 +45,8 @@ public final class ScheduleGenerator {
             k++;
         }
 
-        if (spec.firstCouponDate() != null && !spec.firstCouponDate().equals(spec.maturityDate())) {
-            backward.add(spec.firstCouponDate());
+        if (effectiveFirstCoupon != null && !effectiveFirstCoupon.equals(spec.maturityDate())) {
+            backward.add(effectiveFirstCoupon);
         }
         backward.add(spec.issueDate());
 

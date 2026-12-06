@@ -110,6 +110,42 @@ class ValidationTest {
     }
 
     @Test
+    void curveDateWindowBoundaries() throws IOException {
+        YieldCurve curve = YieldCurve.loadCsv(Path.of("data/sample/curve_sample.csv"));
+        var curveDate = curve.curveDate();
+
+        // Exact curve_date -> accepted
+        Map<String, String> atCurveDate = validRow();
+        atCurveDate.put("issue_date", curveDate.minusYears(1).toString());
+        atCurveDate.put("pricing_mode", "CURVE");
+        atCurveDate.put("settlement_date", curveDate.toString());
+        assertFalse(RowValidator.validate(1L, "raw", atCurveDate, Map.of(), CFG, CAL, DC, false, curve).isRejected());
+
+        // curve_date + 10 (max age boundary) -> accepted
+        Map<String, String> atPlus10 = validRow();
+        atPlus10.put("issue_date", curveDate.minusYears(1).toString());
+        atPlus10.put("pricing_mode", "CURVE");
+        atPlus10.put("settlement_date", curveDate.plusDays(10).toString());
+        assertFalse(RowValidator.validate(2L, "raw", atPlus10, Map.of(), CFG, CAL, DC, false, curve).isRejected());
+
+        // curve_date + 11 (exceeds max age) -> rejected CURVE_DATE_MISMATCH
+        Map<String, String> atPlus11 = validRow();
+        atPlus11.put("issue_date", curveDate.minusYears(1).toString());
+        atPlus11.put("pricing_mode", "CURVE");
+        atPlus11.put("settlement_date", curveDate.plusDays(11).toString());
+        assertEquals("CURVE_DATE_MISMATCH",
+                RowValidator.validate(3L, "raw", atPlus11, Map.of(), CFG, CAL, DC, false, curve).errors().get(0).code());
+
+        // curve_date - 1 (before curve date) -> rejected CURVE_DATE_MISMATCH
+        Map<String, String> atMinus1 = validRow();
+        atMinus1.put("issue_date", curveDate.minusYears(1).toString());
+        atMinus1.put("pricing_mode", "CURVE");
+        atMinus1.put("settlement_date", curveDate.minusDays(1).toString());
+        assertEquals("CURVE_DATE_MISMATCH",
+                RowValidator.validate(4L, "raw", atMinus1, Map.of(), CFG, CAL, DC, false, curve).errors().get(0).code());
+    }
+
+    @Test
     void warningCodesTriggeredWithFieldAndSuggestion() {
         Map<String, String> row = validRow();
         row.put("isin", "US0378331000"); // bad check digit -> ISIN_CHECKSUM_FAIL
