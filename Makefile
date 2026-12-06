@@ -11,7 +11,7 @@ test:
 	docker run --rm $(TEST_IMAGE_NAME) mvn -q test
 
 run: build
-	docker run --rm -v "$(CURDIR)/data:/app/data:ro" -v "$(CURDIR)/out:/app/out" $(IMAGE_NAME) selfcheck
+	docker run --rm -v "$(CURDIR)/data:/app/data:ro" -v "$(CURDIR)/config:/app/config:ro" -v "$(CURDIR)/out:/app/out" $(IMAGE_NAME) selfcheck
 
 clean:
 	rm -rf target out

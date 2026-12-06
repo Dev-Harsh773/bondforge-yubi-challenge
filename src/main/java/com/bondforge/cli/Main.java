@@ -1,6 +1,11 @@
 package com.bondforge.cli;
 
 import com.bondforge.audit.EngineInfo;
+import com.bondforge.batch.BatchConfig;
+import com.bondforge.batch.BatchResult;
+import com.bondforge.batch.BatchRunner;
+import com.bondforge.batch.DataGenerator;
+import com.bondforge.batch.FileValidationException;
 import com.bondforge.core.convention.BusinessDayConvention;
 import com.bondforge.core.convention.CalendarRegistry;
 import com.bondforge.core.convention.DayCount;
@@ -56,6 +61,8 @@ public final class Main {
                 case "selfcheck" -> SelfCheck.run();
                 case "schedule" -> runSchedule(args);
                 case "price" -> runPrice(args);
+                case "batch" -> runBatch(args);
+                case "gen-data" -> runGenData(args);
                 case "elasticity" -> runElasticity(args);
                 case "bench" -> runBench(args);
                 case "version", "--version", "-v" -> {
@@ -76,6 +83,9 @@ public final class Main {
             System.err.printf(Locale.ROOT, "Error [%s] (%s): %s. Suggestion: %s%n",
                     ex.errorCode(), ex.field(), ex.getMessage(), ex.suggestion());
             exitCode = 2;
+        } catch (FileValidationException ex) {
+            System.err.printf(Locale.ROOT, "File Error [%s]: %s%n", ex.code(), ex.getMessage());
+            exitCode = 3;
         } catch (IllegalArgumentException | IOException ex) {
             System.err.println("Error: " + ex.getMessage());
             exitCode = 2;
@@ -83,6 +93,53 @@ public final class Main {
         if (exitCode != 0) {
             System.exit(exitCode);
         }
+    }
+
+    private static int runBatch(String[] args) throws IOException {
+        Map<String, String> opts = parseFlags(args, 1);
+        String bondsPath = opts.get("bonds");
+        String outPath = opts.get("out");
+        if (bondsPath == null || bondsPath.isBlank() || outPath == null || outPath.isBlank()) {
+            throw new IllegalArgumentException("batch requires --bonds <file> and --out <dir>");
+        }
+        Path curveFile = opts.containsKey("curve") ? Path.of(opts.get("curve")) : null;
+        Path calendarsDir = opts.containsKey("calendars") ? Path.of(opts.get("calendars")) : null;
+        Path mappingFile = opts.containsKey("mapping") ? Path.of(opts.get("mapping")) : null;
+        int threads = Integer.parseInt(opts.getOrDefault("threads", String.valueOf(BatchConfig.defaultThreads())));
+        int chunkSize = Integer.parseInt(opts.getOrDefault("chunk-size", String.valueOf(BatchConfig.DEFAULT_CHUNK_SIZE)));
+        String rateUnit = opts.getOrDefault("rate-unit", "percent").toLowerCase(Locale.ROOT);
+        boolean rateUnitDecimal = switch (rateUnit) {
+            case "percent" -> false;
+            case "decimal" -> true;
+            default -> throw new IllegalArgumentException("Unsupported rate-unit: " + rateUnit);
+        };
+        double shiftBp = parseDouble(opts.getOrDefault("shift-bp", "0.0"), "shift_bp");
+
+        BatchResult res = BatchRunner.run(new BatchConfig(
+                Path.of(bondsPath), curveFile, calendarsDir, Path.of(outPath), mappingFile,
+                threads, chunkSize, rateUnitDecimal, shiftBp));
+        double totalMs = res.totalNs() / 1_000_000.0;
+        double rps = totalMs > 0 ? res.totalRows() / (totalMs / 1000.0) : 0.0;
+        System.out.printf(Locale.ROOT,
+                "Batch complete: total=%d priced=%d warned=%d rejected=%d time=%.1f ms (%.0f rows/s) digest=%s%n",
+                res.totalRows(), res.pricedCleanCount(), res.pricedWithWarningsCount(),
+                res.rejectedCount(), totalMs, rps, res.resultsDigest());
+        return 0;
+    }
+
+    private static int runGenData(String[] args) throws IOException {
+        Map<String, String> opts = parseFlags(args, 1);
+        String outPath = opts.get("out");
+        if (outPath == null || outPath.isBlank()) {
+            throw new IllegalArgumentException("gen-data requires --out <file>");
+        }
+        int n = Integer.parseInt(opts.getOrDefault("n", "50000"));
+        long seed = Long.parseLong(opts.getOrDefault("seed", "42"));
+        double invalidRate = Double.parseDouble(opts.getOrDefault("invalid-rate", "0.02"));
+        DataGenerator.generate(Path.of(outPath), n, seed, invalidRate);
+        System.out.printf(Locale.ROOT, "Generated %d rows (seed=%d, invalidRate=%.4f) -> %s%n",
+                n, seed, invalidRate, outPath);
+        return 0;
     }
 
     private static int runPrice(String[] args) throws IOException {

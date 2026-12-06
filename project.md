@@ -492,6 +492,12 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | D-027 | `12:05` In first/stub periods, previous coupon is `firstRemaining.accrualStart()`, `w = DCF(settle, nextCoupon, refStart, refEnd) / DCF(prevCoupon, nextCoupon, refStart, refEnd)` | Consistent with A5.2 and ICMA Rule 251 notional reference periods | `w = f * DCF(settle, nextCoupon)` |
 | D-028 | `12:06` Effective risk in curve mode uses central-difference parallel bump `1.0 bp` (`DEFAULT_BUMP_BP`), configurable | Standard market 1 bp bump balancing truncation and cancellation error | Forward-only bump or 10 bp |
 | D-029 | `12:07` Implement self-contained DECIMAL128 `BigDecimalReferencePricer` (`ln`/`exp`/`pow`) in `tests/.../reference` | 34-digit parity with zero extra Maven dependencies (keeps cold Docker build at 90.40 s) | External `big-math` dependency |
+| D-030 | `12:16` Optional column defaults live in `config/column_aliases.properties` (`face=100`, `freq=SEMI_ANNUAL`, `dc=30/360 US`, `bdc=MODIFIED_FOLLOWING`, `cal=WEEKENDS`, `eom=false`, `lag=0`, `spread=0`) | Config-driven defaults, never hard-coded | Rejecting rows with omitted optional columns |
+| D-031 | `12:17` Infer `pricing_mode` when absent: `clean_price` -> `PRICE_TO_YIELD`, else `market_yield_pct` -> `YIELD`, else `--curve` -> `CURVE`, else `MISSING_YIELD` | Tolerates heterogeneous CSV schemas | Requiring `pricing_mode` column always |
+| D-032 | `12:17` Default chunk size `8192` rows, default threads `availableProcessors()` | Bounded memory for 1M+ rows with low pool overhead | Unbounded in-memory list |
+| D-033 | `12:18` Measure per-chunk wall-clock stage timings: `parse`, `validate`, `price`, `write` in `manifest.json` | Clear bottleneck attribution without polluting result files | Single total timer |
+| D-034 | `12:18` Catch unexpected per-row `Throwable` in `BatchRunner`, log to stderr, emit `REJECTED` row with `INTERNAL_ERROR` | Row-level resilience without hiding bugs | Crashing batch or silent drop |
+| D-035 | `12:24` Apply Cut List #1 (drop optional Spring Boot API/UI) in Section 3 | Keeps cold Docker build at 126.84 s (< 150 s target) within 25-min box | Adding Spring Boot deps |
 
 ## B2. Known risks to watch
 
@@ -511,6 +517,7 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | F-002 | 11:48 | 1 | `docker build` aborted pulling `maven:3.9.9-eclipse-temurin-21-alpine` (`unexpected EOF` at 123.7 MB) | Transient network drop during BuildKit layer pull | Pulled image directly with `docker pull` and re-ran `docker build` | 4 min |
 | F-003 | 11:55 | 1 | `mvn test` failed in `bondforge-test` (46 run, 3 failed) | Hand-calculated test expectation errors in `DayCountTest` and non-EOM input generation in `ScheduleProperties` (see B4) | Fixed test assertions and EOM property input alignment; re-ran (46/46 passed) | 2 min |
 | F-004 | 12:09 | 2 | `mvn test` failed in `bondforge-test` (119 run, 1 failed, 4 errors) | jqwik `@DoubleRange` default scale=2 rejected `0.005`/`0.0001`, and `YtmSolverTest` used absolute `1e-10` instead of A5.4 relative tolerance (see B4) | Added `@Scale(3)`/`@Scale(4)` and relative round-trip tolerance; re-ran (119/119 passed) | 2 min |
+| F-005 | 12:20 | 3 | `BatchPipelineTest.headerAliasesCustomMappingAndDecimalRateUnit` failed | `decimalFile` omitted `business_day_convention`, defaulting to `MODIFIED_FOLLOWING` vs `canonical`'s `UNADJUSTED` (see B4) | Added `UNADJUSTED` to `decimalFile`; re-ran (150/150 passed) | 1 min |
 
 ## B4. AI mistakes log (feeds SUBMISSION.md section 8; real entries only)
 
@@ -520,6 +527,7 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | AI-002 | 11:55 | 1 | `ScheduleProperties` generated arbitrary `day in 1..28` with `eom=true` assuming no stub periods would occur | jqwik falsified with counterexample `2000-02-28` to `2001-02-28` (`ANNUAL`, `eom=true`) producing 2 periods | Leap year 2000 has Feb 29, so `2000-02-28` is 1 day before EOM whereas `2001-02-28` is EOM, creating a 1-day short first stub | Snapped `issue` and `maturity` to month-end when testing regular `eom=true` schedules in `ScheduleProperties` |
 | AI-003 | 12:09 | 2 | `YtmSolverTest.randomSampleSolverStatsAndRoundTrip` asserted absolute round-trip error `< 1e-10` on high-price bonds (`dirty ~ 350` at `-2%` yield) | JUnit failure at `YtmSolverTest:109` | `YtmSolver` stops at `1e-12 * max(1, targetDirty)` per A5.4 (`~3.5e-10` when `targetDirty=350`); test checked absolute `1e-10` | Updated test assertion to `err <= 1e-11 * Math.max(1.0, p.dirtyPer100())` (max observed `1.467e-10`) |
 | AI-004 | 12:09 | 2 | Used jqwik `@DoubleRange(min=0.005, ...)` and `0.0001` without `@Scale` | jqwik threw `Decimal value 0.005 cannot be represented with scale 2` | jqwik defaults `@DoubleRange` scale to 2 decimal places | Added `@Scale(3)` / `@Scale(4)` on the affected parameters |
+| AI-005 | 12:20 | 3 | `BatchPipelineTest.headerAliasesCustomMappingAndDecimalRateUnit` omitted `business_day_convention` in `decimalFile` while comparing digest against `canonical` (`UNADJUSTED`) | JUnit assertion failed (`358fd4f9...` vs `3d5e64ed...`) | `decimalFile` picked up `default.business_day_convention=MODIFIED_FOLLOWING` from `column_aliases.properties`, shifting Saturday `2022-01-15` to `2022-01-17` | Added `business_day_convention=UNADJUSTED` to `decimalFile` |
 
 ## B5. Test and numbers ledger (each number needs its command)
 
@@ -550,11 +558,12 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 
 | Metric | Value | Command |
 |---|---|---|
-| Tests (total / passed / failed) | TBD | |
-| Rows/sec at 1 thread / N threads (N = ?) | TBD | |
-| Stress file counts (priced / warned / rejected) | TBD | |
-| Digest at 1 thread vs N threads (equal?) | TBD | |
-| `make run` total time (cold / warm) | TBD | |
+| Tests (total / passed / failed) | 150 / 150 / 0 (31 new + 119 earlier) | `docker build --target builder -t bondforge-test:1.0.0 . && docker run --rm bondforge-test:1.0.0 mvn test` |
+| Rows/sec at 1 thread / N threads (N = 8, 4c/8t i5-1155G7) | 11,032.64 rows/sec (4,532.0 ms) / 12,118.35 rows/sec (4,126.0 ms) | `docker run --rm -v "d:\Yubi\out:/app/out" bondforge:1.0.0 selfcheck` |
+| Stress file counts (priced / warned / rejected) | 46,406 / 1,988 / 1,606 (total 50,000); Sample: 22 / 7 / 17 (total 46) | `docker run --rm -v "d:\Yubi\out:/app/out" bondforge:1.0.0 selfcheck` |
+| Digest at 1 thread vs N threads (equal?) | `15ae4744e3ac3693de0b036b325fc1aa1819326d96570f18b18e0a4d52f22133` == `15ae4744e3ac3693de0b036b325fc1aa1819326d96570f18b18e0a4d52f22133` (EQUAL) | `out/stress_1/results_digest.txt` vs `out/stress_N/results_digest.txt` |
+| Stage timings (50k stress, 1T / 8T) | 1T: parse=262.9ms validate=114.0ms price=2957.3ms write=1104.7ms \| 8T: parse=491.7ms validate=259.5ms price=1456.6ms write=1818.5ms | `out/stress_1/manifest.json` & `out/stress_N/manifest.json` |
+| `make run` total time (cold / warm) | 126.84 s cold / 18.09 s warm | `docker build --no-cache -q -t bondforge:1.0.0 . && docker run --rm -v "d:\Yubi\out:/app/out" bondforge:1.0.0 selfcheck` |
 
 ### Section 4
 
@@ -593,7 +602,7 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 |---|---|---|---|
 | 1 | 2026-12-06 12:01 IST | | 46/46 tests pass, Docker pipeline green |
 | 2 | 2026-12-06 12:13 IST | | 119/119 tests pass (73 new), cold build 90.40 s |
-| 3 | | | |
+| 3 | 2026-12-06 12:25 IST | | 150/150 tests pass (31 new), cold build+selfcheck 126.84 s, Cut List #1 applied |
 | 4 | | | |
 | 5 | | | |
 
