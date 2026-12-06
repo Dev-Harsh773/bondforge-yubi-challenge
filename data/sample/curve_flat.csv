@@ -1,0 +1,9 @@
+# curve_date=2025-01-15
+# compounding=ANNUAL
+# day_count=ACT/365F
+# interpolation=LINEAR_ZERO
+tenor_years,zero_rate_pct
+0.50,4.00
+1.00,4.00
+5.00,4.00
+10.00,4.00

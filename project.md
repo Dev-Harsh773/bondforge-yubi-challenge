@@ -487,6 +487,11 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | D-022 | `11:53` Place `SettlementResolver` in `com.bondforge.core.schedule` per A6.1 layout | Matches A6.1 architecture diagram (`schedule/ SettlementResolver`) | Placing in `core/convention` |
 | D-023 | `11:53` `ScheduleGenerator` keeps `issueDate` unadjusted as period-1 `accrualStart` and adjusts coupon/maturity boundaries when `adjustedAccrual=true` | Matches A5.1 ("Accrual starts at `issue_date`") and prevents 1-day bond date collapse over weekends | Adjusting `issueDate` too |
 | D-024 | `11:56` Pre-warm `surefire-junit-platform` during Dockerfile `builder` stage via `-Dtest=SelfCheckTest` | `mvn dependency:go-offline` omits dynamic Surefire providers; ensures `make test` runs offline | Downloading Surefire at `make test` time |
+| D-025 | `12:05` Zero-coupon compounding frequency defaults to `f=1` (annual, configurable via `--zero-freq`) with `tau_1 = f * DCF(settle, maturity)` | Matches zero-coupon closed form `100/(1+y)^T` and prompt anchor | `w = DCF(settle, mat)/DCF(issue, mat)` |
+| D-026 | `12:05` Cash flows with `paymentDate <= settlementDate` are excluded from pricing and PV tables | Standard ex-coupon-on-payment-date convention; ensures `accrued=0` on coupon dates | Strict `<` |
+| D-027 | `12:05` In first/stub periods, previous coupon is `firstRemaining.accrualStart()`, `w = DCF(settle, nextCoupon, refStart, refEnd) / DCF(prevCoupon, nextCoupon, refStart, refEnd)` | Consistent with A5.2 and ICMA Rule 251 notional reference periods | `w = f * DCF(settle, nextCoupon)` |
+| D-028 | `12:06` Effective risk in curve mode uses central-difference parallel bump `1.0 bp` (`DEFAULT_BUMP_BP`), configurable | Standard market 1 bp bump balancing truncation and cancellation error | Forward-only bump or 10 bp |
+| D-029 | `12:07` Implement self-contained DECIMAL128 `BigDecimalReferencePricer` (`ln`/`exp`/`pow`) in `tests/.../reference` | 34-digit parity with zero extra Maven dependencies (keeps cold Docker build at 90.40 s) | External `big-math` dependency |
 
 ## B2. Known risks to watch
 
@@ -505,6 +510,7 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | F-001 | 11:36 | 1 | `docker info`/`docker build` failed (`dockerDesktopLinuxEngine` pipe missing) | Docker Desktop was stopped, and `Start-Process` in a non-daemon shell cleaned up child processes on exit | Started Docker Desktop inside a daemon background shell so the daemon remains running | 3 min |
 | F-002 | 11:48 | 1 | `docker build` aborted pulling `maven:3.9.9-eclipse-temurin-21-alpine` (`unexpected EOF` at 123.7 MB) | Transient network drop during BuildKit layer pull | Pulled image directly with `docker pull` and re-ran `docker build` | 4 min |
 | F-003 | 11:55 | 1 | `mvn test` failed in `bondforge-test` (46 run, 3 failed) | Hand-calculated test expectation errors in `DayCountTest` and non-EOM input generation in `ScheduleProperties` (see B4) | Fixed test assertions and EOM property input alignment; re-ran (46/46 passed) | 2 min |
+| F-004 | 12:09 | 2 | `mvn test` failed in `bondforge-test` (119 run, 1 failed, 4 errors) | jqwik `@DoubleRange` default scale=2 rejected `0.005`/`0.0001`, and `YtmSolverTest` used absolute `1e-10` instead of A5.4 relative tolerance (see B4) | Added `@Scale(3)`/`@Scale(4)` and relative round-trip tolerance; re-ran (119/119 passed) | 2 min |
 
 ## B4. AI mistakes log (feeds SUBMISSION.md section 8; real entries only)
 
@@ -512,6 +518,8 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 |---|---|---|---|---|---|---|
 | AI-001 | 11:55 | 1 | Wrote wrong expected values in `DayCountTest.thirty360Us31stOfMonthMatrix`: `30/360` for `2023-01-31` to `2023-02-28`, and `31/360` for `2023-03-30` to `2023-04-30` | JUnit test failure (`0.083333` vs `0.077778`; then `0.086111` vs `0.083333`) | Misapplied Feb EOM rule (`m1==2` required to adjust `d2=28`) and assumed April had 31 days | Fixed expectations to `28/360` and `30/360`; `Thirty360UsDayCount` implementation was correct |
 | AI-002 | 11:55 | 1 | `ScheduleProperties` generated arbitrary `day in 1..28` with `eom=true` assuming no stub periods would occur | jqwik falsified with counterexample `2000-02-28` to `2001-02-28` (`ANNUAL`, `eom=true`) producing 2 periods | Leap year 2000 has Feb 29, so `2000-02-28` is 1 day before EOM whereas `2001-02-28` is EOM, creating a 1-day short first stub | Snapped `issue` and `maturity` to month-end when testing regular `eom=true` schedules in `ScheduleProperties` |
+| AI-003 | 12:09 | 2 | `YtmSolverTest.randomSampleSolverStatsAndRoundTrip` asserted absolute round-trip error `< 1e-10` on high-price bonds (`dirty ~ 350` at `-2%` yield) | JUnit failure at `YtmSolverTest:109` | `YtmSolver` stops at `1e-12 * max(1, targetDirty)` per A5.4 (`~3.5e-10` when `targetDirty=350`); test checked absolute `1e-10` | Updated test assertion to `err <= 1e-11 * Math.max(1.0, p.dirtyPer100())` (max observed `1.467e-10`) |
+| AI-004 | 12:09 | 2 | Used jqwik `@DoubleRange(min=0.005, ...)` and `0.0001` without `@Scale` | jqwik threw `Decimal value 0.005 cannot be represented with scale 2` | jqwik defaults `@DoubleRange` scale to 2 decimal places | Added `@Scale(3)` / `@Scale(4)` on the affected parameters |
 
 ## B5. Test and numbers ledger (each number needs its command)
 
@@ -528,14 +536,15 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 
 | Metric | Value | Command |
 |---|---|---|
-| Tests (total / passed / failed) | TBD | |
-| jqwik properties (count x tries) | TBD | |
-| Max rel. error analytic vs bump (DV01 / duration / convexity) | TBD | |
-| Max YTM round-trip error | TBD | |
-| Solver iterations (avg / max) | TBD | |
-| Max double vs BigDecimal error (n cases) | TBD | |
-| Mean latency per bond (µs, warm) | TBD | |
-| StrictMath vs Math cost | TBD | |
+| Tests (total / passed / failed) | 119 / 119 / 0 (73 new + 46 Section 1) | `docker build --target builder -t bondforge-test:1.0.0 . && docker run --rm bondforge-test:1.0.0 mvn test` |
+| jqwik properties (count x tries) | 10 new × 1000 tries (14 total × 1000 = 14,000 checks) | `docker run --rm bondforge-test:1.0.0 mvn test` |
+| Max rel. error analytic vs bump (DV01 / duration / convexity) | 1.563e-09 / 1.563e-09 / 4.269e-08 | `docker run --rm bondforge-test:1.0.0 mvn -Dtest=PricingAndRiskTest test` |
+| Max YTM round-trip error | 1.467e-10 (200 random cases) | `docker run --rm bondforge-test:1.0.0 mvn -Dtest=YtmSolverTest test` |
+| Solver iterations (avg / max) | 5.79 / 8 (200 random cases) | `docker run --rm bondforge-test:1.0.0 mvn -Dtest=YtmSolverTest test` |
+| Max double vs BigDecimal error (n cases) | 1.734e-12 (250 random cases) | `docker run --rm bondforge-test:1.0.0 mvn -Dtest=PricingAndRiskTest test` |
+| Mean latency per bond (µs, warm) | 1.3696 µs (`StrictMath`, 50k warmup, 200k measured) | `docker run --rm bondforge:1.0.0 bench price` |
+| StrictMath vs Math cost | 1.3696 µs vs 0.5830 µs (+134.93% overhead for `StrictMath`) | `docker run --rm bondforge:1.0.0 bench price` |
+| Cold Docker build + `selfcheck` (Section 2) | 90.40 s | `docker build --no-cache -q -t bondforge:1.0.0 . && docker run --rm bondforge:1.0.0 selfcheck` |
 
 ### Section 3
 
@@ -583,7 +592,7 @@ State the price-elasticity interpretation explicitly in section 1 or 4.
 | Section | Agent finished at | User approved at | Notes |
 |---|---|---|---|
 | 1 | 2026-12-06 12:01 IST | | 46/46 tests pass, Docker pipeline green |
-| 2 | | | |
+| 2 | 2026-12-06 12:13 IST | | 119/119 tests pass (73 new), cold build 90.40 s |
 | 3 | | | |
 | 4 | | | |
 | 5 | | | |

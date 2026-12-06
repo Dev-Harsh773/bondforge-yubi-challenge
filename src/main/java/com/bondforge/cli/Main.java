@@ -7,12 +7,29 @@ import com.bondforge.core.convention.DayCount;
 import com.bondforge.core.convention.DayCountRegistry;
 import com.bondforge.core.convention.Frequency;
 import com.bondforge.core.convention.HolidayCalendar;
+import com.bondforge.core.curve.CurvePricer;
+import com.bondforge.core.curve.Interpolator;
+import com.bondforge.core.curve.YieldCurve;
+import com.bondforge.core.elasticity.DemandElasticity;
+import com.bondforge.core.pricing.CashFlowPv;
+import com.bondforge.core.pricing.PriceResult;
+import com.bondforge.core.pricing.PricingException;
+import com.bondforge.core.pricing.YieldPricer;
+import com.bondforge.core.risk.RiskCalculator;
+import com.bondforge.core.risk.RiskMetrics;
+import com.bondforge.core.risk.ShockRow;
+import com.bondforge.core.risk.ShockSimulator;
 import com.bondforge.core.schedule.CashFlow;
 import com.bondforge.core.schedule.ScheduleGenerator;
 import com.bondforge.core.schedule.ScheduleSpec;
 import com.bondforge.core.schedule.SettlementResolver;
+import com.bondforge.core.solver.SolverStatus;
+import com.bondforge.core.solver.YtmResult;
+import com.bondforge.core.solver.YtmSolver;
 import com.bondforge.selfcheck.SelfCheck;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -38,6 +55,8 @@ public final class Main {
             exitCode = switch (cmd) {
                 case "selfcheck" -> SelfCheck.run();
                 case "schedule" -> runSchedule(args);
+                case "price" -> runPrice(args);
+                case "elasticity" -> runElasticity(args);
                 case "bench" -> runBench(args);
                 case "version", "--version", "-v" -> {
                     System.out.println(EngineInfo.summary());
@@ -53,7 +72,11 @@ public final class Main {
                     yield 1;
                 }
             };
-        } catch (IllegalArgumentException ex) {
+        } catch (PricingException ex) {
+            System.err.printf(Locale.ROOT, "Error [%s] (%s): %s. Suggestion: %s%n",
+                    ex.errorCode(), ex.field(), ex.getMessage(), ex.suggestion());
+            exitCode = 2;
+        } catch (IllegalArgumentException | IOException ex) {
             System.err.println("Error: " + ex.getMessage());
             exitCode = 2;
         }
@@ -62,37 +85,176 @@ public final class Main {
         }
     }
 
+    private static int runPrice(String[] args) throws IOException {
+        Map<String, String> opts = parseFlags(args, 1);
+        if (opts.containsKey("help") || opts.containsKey("h")) {
+            printPriceUsage();
+            return 0;
+        }
+
+        ScheduleSpec spec = buildSpecFromOpts(opts);
+        List<CashFlow> schedule = ScheduleGenerator.generate(spec);
+        LocalDate settlement = resolveSettlement(opts, spec.calendar(), spec.issueDate());
+
+        int zeroFreq = Integer.parseInt(opts.getOrDefault("zero-freq",
+                String.valueOf(YieldPricer.DEFAULT_ZERO_COMPOUNDING_FREQ)));
+        double[] shocks = parseShocks(opts.get("shocks"));
+
+        boolean hasYield = opts.containsKey("yield-pct");
+        boolean hasClean = opts.containsKey("clean-price");
+        boolean hasCurve = opts.containsKey("curve");
+        int modeCount = (hasYield ? 1 : 0) + (hasClean ? 1 : 0) + (hasCurve ? 1 : 0);
+        if (modeCount != 1) {
+            throw new PricingException("MISSING_PRICING_MODE", "mode",
+                    "Specify exactly one of --yield-pct, --clean-price, or --curve",
+                    "Pass --yield-pct 5.0, --clean-price 98.5, or --curve data/sample/curve_sample.csv");
+        }
+
+        PriceResult priceResult;
+        RiskMetrics risk;
+        List<ShockRow> shockRows;
+        YtmResult ytmResult = null;
+        YieldCurve curve = null;
+        double shiftBp = 0.0;
+        double spreadBp = 0.0;
+
+        if (hasYield) {
+            double yieldDec = parseDouble(opts.get("yield-pct"), "market_yield_pct") / 100.0;
+            priceResult = YieldPricer.price(spec, schedule, settlement, yieldDec, zeroFreq);
+            risk = RiskCalculator.computeAnalytic(spec, priceResult);
+            shockRows = ShockSimulator.simulateYieldShocks(spec, schedule, settlement, yieldDec, zeroFreq, shocks);
+        } else if (hasClean) {
+            double cleanTarget = parseDouble(opts.get("clean-price"), "clean_price");
+            ytmResult = YtmSolver.solve(spec, schedule, settlement, cleanTarget, zeroFreq,
+                    YtmSolver.DEFAULT_MAX_ITERATIONS);
+            if (ytmResult.status() != SolverStatus.OK) {
+                throw new PricingException(ytmResult.status().name(), "clean_price",
+                        "YTM solver returned status " + ytmResult.status() + " for clean price " + cleanTarget,
+                        "Check clean price > 0 and within valid bond price range");
+            }
+            priceResult = YieldPricer.price(spec, schedule, settlement, ytmResult.yieldDecimal(), zeroFreq);
+            risk = RiskCalculator.computeAnalytic(spec, priceResult);
+            shockRows = ShockSimulator.simulateYieldShocks(
+                    spec, schedule, settlement, ytmResult.yieldDecimal(), zeroFreq, shocks);
+        } else {
+            Interpolator interp = opts.containsKey("interp") ? Interpolator.parse(opts.get("interp")) : null;
+            curve = YieldCurve.loadCsv(Path.of(opts.get("curve")), interp);
+            shiftBp = Double.parseDouble(opts.getOrDefault("shift-bp", "0.0"));
+            spreadBp = Double.parseDouble(opts.getOrDefault("spread-bp", "0.0"));
+            priceResult = CurvePricer.price(spec, schedule, settlement, curve, shiftBp, spreadBp);
+            risk = RiskCalculator.computeEffective(spec, schedule, settlement, curve, shiftBp, spreadBp);
+            shockRows = ShockSimulator.simulateCurveShocks(
+                    spec, schedule, settlement, curve, shiftBp, spreadBp, shocks);
+        }
+
+        printPriceReport(spec, priceResult, ytmResult, curve, shiftBp, spreadBp, risk, shockRows);
+        return 0;
+    }
+
+    private static int runElasticity(String[] args) throws IOException {
+        Map<String, String> opts = parseFlags(args, 1);
+        String obsFile = opts.get("observations");
+        if (obsFile == null || obsFile.isBlank()) {
+            throw new IllegalArgumentException("Missing required flag --observations <file>");
+        }
+        List<DemandElasticity.Observation> obs = DemandElasticity.loadCsv(Path.of(obsFile));
+        DemandElasticity.DemandResult res = DemandElasticity.analyze(obs);
+
+        System.out.printf(Locale.ROOT, "Demand Elasticity (%d observations)%n", obs.size());
+        System.out.println("--------------------------------------------------------------------");
+        System.out.printf(Locale.ROOT, "%-5s %10s %10s %10s %10s %14s%n",
+                "Seg", "P1", "Q1", "P2", "Q2", "ArcElasticity");
+        System.out.println("--------------------------------------------------------------------");
+        for (DemandElasticity.ArcPoint ap : res.arcElasticities()) {
+            System.out.printf(Locale.ROOT, "%-5d %10.4f %10.4f %10.4f %10.4f %14.6f%n",
+                    ap.index(), ap.p1(), ap.q1(), ap.p2(), ap.q2(), ap.arcElasticity());
+        }
+        System.out.println("--------------------------------------------------------------------");
+        System.out.printf(Locale.ROOT, "Log-Log OLS Slope: %.6f  (Intercept: %.6f, R^2: %.6f)%n",
+                res.logLogSlope(), res.logLogIntercept(), res.rSquared());
+        return 0;
+    }
+
     private static int runBench(String[] args) {
+        String target = (args.length > 1 && !args[1].startsWith("--"))
+                ? args[1].toLowerCase(Locale.ROOT)
+                : "schedule";
         int flagStart = (args.length > 1 && !args[1].startsWith("--")) ? 2 : 1;
         Map<String, String> opts = parseFlags(args, flagStart);
-        int warmup = Integer.parseInt(opts.getOrDefault("warmup", "20000"));
-        int iterations = Integer.parseInt(opts.getOrDefault("iterations", "200000"));
-        HolidayCalendar cal = CalendarRegistry.defaultRegistry().get("US_SAMPLE");
-        ScheduleSpec spec = ScheduleSpec.builder(LocalDate.of(2020, 1, 15), LocalDate.of(2030, 1, 15))
-                .frequency(Frequency.SEMI_ANNUAL)
-                .dayCount(DayCountRegistry.defaultRegistry().get("ACT/ACT ICMA"))
-                .businessDayConvention(BusinessDayConvention.MODIFIED_FOLLOWING)
-                .calendar(cal)
-                .eom(true)
-                .faceValue(1000.0)
-                .couponRate(0.05)
-                .build();
 
-        long sink = 0;
-        for (int i = 0; i < warmup; i++) {
-            sink += ScheduleGenerator.generate(spec).size();
+        if ("schedule".equals(target)) {
+            int warmup = Integer.parseInt(opts.getOrDefault("warmup", "20000"));
+            int iterations = Integer.parseInt(opts.getOrDefault("iterations", "200000"));
+            HolidayCalendar cal = CalendarRegistry.defaultRegistry().get("US_SAMPLE");
+            ScheduleSpec spec = ScheduleSpec.builder(LocalDate.of(2020, 1, 15), LocalDate.of(2030, 1, 15))
+                    .frequency(Frequency.SEMI_ANNUAL)
+                    .dayCount(DayCountRegistry.defaultRegistry().get("ACT/ACT ICMA"))
+                    .businessDayConvention(BusinessDayConvention.MODIFIED_FOLLOWING)
+                    .calendar(cal)
+                    .eom(true)
+                    .faceValue(1000.0)
+                    .couponRate(0.05)
+                    .build();
+
+            long sink = 0;
+            for (int i = 0; i < warmup; i++) {
+                sink += ScheduleGenerator.generate(spec).size();
+            }
+            long startNs = System.nanoTime();
+            for (int i = 0; i < iterations; i++) {
+                sink += ScheduleGenerator.generate(spec).size();
+            }
+            long elapsedNs = System.nanoTime() - startNs;
+            double perSec = iterations / (elapsedNs / 1_000_000_000.0);
+            System.out.printf(Locale.ROOT,
+                    "Benchmark[schedule]: warmup=%d iterations=%d elapsed_ms=%.2f schedules_per_sec=%.1f (checksum=%d)%n",
+                    warmup, iterations, elapsedNs / 1_000_000.0, perSec, sink);
+            return 0;
         }
-        long startNs = System.nanoTime();
-        for (int i = 0; i < iterations; i++) {
-            sink += ScheduleGenerator.generate(spec).size();
+
+        if ("price".equals(target)) {
+            int warmup = Integer.parseInt(opts.getOrDefault("warmup", "50000"));
+            int iterations = Integer.parseInt(opts.getOrDefault("iterations", "200000"));
+            ScheduleSpec spec = ScheduleSpec.builder(LocalDate.of(2020, 1, 15), LocalDate.of(2030, 1, 15))
+                    .frequency(Frequency.SEMI_ANNUAL)
+                    .dayCount(DayCountRegistry.defaultRegistry().get("30/360 US"))
+                    .businessDayConvention(BusinessDayConvention.UNADJUSTED)
+                    .faceValue(1000.0)
+                    .couponRate(0.05)
+                    .build();
+            List<CashFlow> schedule = ScheduleGenerator.generate(spec);
+            LocalDate settle = LocalDate.of(2020, 4, 15);
+
+            double sinkStrict = 0.0;
+            for (int i = 0; i < warmup; i++) {
+                sinkStrict += YieldPricer.price(spec, schedule, settle, 0.055, 1, true).cleanPer100();
+            }
+            long startStrict = System.nanoTime();
+            for (int i = 0; i < iterations; i++) {
+                sinkStrict += YieldPricer.price(spec, schedule, settle, 0.055, 1, true).cleanPer100();
+            }
+            long strictNs = System.nanoTime() - startStrict;
+
+            double sinkFast = 0.0;
+            for (int i = 0; i < warmup; i++) {
+                sinkFast += YieldPricer.price(spec, schedule, settle, 0.055, 1, false).cleanPer100();
+            }
+            long startFast = System.nanoTime();
+            for (int i = 0; i < iterations; i++) {
+                sinkFast += YieldPricer.price(spec, schedule, settle, 0.055, 1, false).cleanPer100();
+            }
+            long fastNs = System.nanoTime() - startFast;
+
+            double meanStrictUs = (strictNs / 1_000.0) / iterations;
+            double meanFastUs = (fastNs / 1_000.0) / iterations;
+            double overheadPct = ((meanStrictUs - meanFastUs) / meanFastUs) * 100.0;
+            System.out.printf(Locale.ROOT,
+                    "Benchmark[price]: warmup=%d iterations=%d strict_mean_us=%.4f math_mean_us=%.4f strict_overhead_pct=%.2f%% (checksum=%.4f/%.4f)%n",
+                    warmup, iterations, meanStrictUs, meanFastUs, overheadPct, sinkStrict, sinkFast);
+            return 0;
         }
-        long elapsedNs = System.nanoTime() - startNs;
-        double seconds = elapsedNs / 1_000_000_000.0;
-        double perSec = iterations / seconds;
-        System.out.printf(Locale.ROOT,
-                "Benchmark[schedule]: warmup=%d iterations=%d elapsed_ms=%.2f schedules_per_sec=%.1f (checksum=%d)%n",
-                warmup, iterations, elapsedNs / 1_000_000.0, perSec, sink);
-        return 0;
+
+        throw new IllegalArgumentException("Unknown bench target: " + target + " (expected schedule or price)");
     }
 
     private static int runSchedule(String[] args) {
@@ -102,6 +264,18 @@ public final class Main {
             return 0;
         }
 
+        ScheduleSpec spec = buildSpecFromOpts(opts);
+        List<CashFlow> flows = ScheduleGenerator.generate(spec);
+        LocalDate settlementDate = (opts.containsKey("settlement") || opts.containsKey("settle")
+                || opts.containsKey("trade-date"))
+                ? resolveSettlement(opts, spec.calendar(), spec.issueDate())
+                : null;
+
+        printScheduleTable(spec, flows, settlementDate);
+        return 0;
+    }
+
+    private static ScheduleSpec buildSpecFromOpts(Map<String, String> opts) {
         LocalDate issueDate = parseRequiredDate(opts, "issue");
         LocalDate maturityDate = parseRequiredDate(opts, "maturity");
         LocalDate firstCouponDate = opts.containsKey("first-coupon")
@@ -114,8 +288,9 @@ public final class Main {
         HolidayCalendar calendar = CalendarRegistry.defaultRegistry().get(opts.getOrDefault("calendar", "WEEKENDS"));
         boolean eom = parseBoolean(opts.getOrDefault("eom", "false"));
         boolean adjustedAccrual = parseBoolean(opts.getOrDefault("adjusted-accrual", "true"));
-        double face = Double.parseDouble(opts.getOrDefault("face", "100.0"));
-        double couponPct = Double.parseDouble(opts.getOrDefault("coupon", "5.0"));
+        double face = parseDouble(opts.getOrDefault("face", "100.0"), "face_value");
+        String couponStr = opts.getOrDefault("coupon-pct", opts.getOrDefault("coupon", "5.0"));
+        double couponPct = parseDouble(couponStr, "coupon_rate_pct");
         String rateUnit = opts.getOrDefault("rate-unit", "percent").toLowerCase(Locale.ROOT);
         double couponRate = switch (rateUnit) {
             case "percent" -> couponPct / 100.0;
@@ -123,7 +298,7 @@ public final class Main {
             default -> throw new IllegalArgumentException("Unsupported rate-unit: " + rateUnit);
         };
 
-        ScheduleSpec spec = ScheduleSpec.builder(issueDate, maturityDate)
+        return ScheduleSpec.builder(issueDate, maturityDate)
                 .firstCouponDate(firstCouponDate)
                 .frequency(freq)
                 .dayCount(dayCount)
@@ -134,19 +309,112 @@ public final class Main {
                 .couponRate(couponRate)
                 .adjustedAccrual(adjustedAccrual)
                 .build();
+    }
 
-        List<CashFlow> flows = ScheduleGenerator.generate(spec);
+    private static LocalDate resolveSettlement(Map<String, String> opts, HolidayCalendar calendar, LocalDate fallback) {
+        String explicitStr = opts.getOrDefault("settlement", opts.get("settle"));
+        LocalDate explicit = explicitStr != null ? LocalDate.parse(explicitStr) : null;
+        LocalDate tradeDate = opts.containsKey("trade-date") ? LocalDate.parse(opts.get("trade-date")) : null;
+        if (explicit == null && tradeDate == null) {
+            return fallback;
+        }
+        int lag = Integer.parseInt(opts.getOrDefault("lag", "0"));
+        return SettlementResolver.resolve(explicit, tradeDate, lag, calendar);
+    }
 
-        LocalDate settlementDate = null;
-        if (opts.containsKey("settlement") || opts.containsKey("trade-date")) {
-            LocalDate explicitSettle = opts.containsKey("settlement") ? LocalDate.parse(opts.get("settlement")) : null;
-            LocalDate tradeDate = opts.containsKey("trade-date") ? LocalDate.parse(opts.get("trade-date")) : null;
-            int lag = Integer.parseInt(opts.getOrDefault("lag", "0"));
-            settlementDate = SettlementResolver.resolve(explicitSettle, tradeDate, lag, calendar);
+    private static double[] parseShocks(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return ShockSimulator.DEFAULT_SHOCKS_BP;
+        }
+        String[] parts = raw.split(",");
+        double[] out = new double[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            out[i] = parseDouble(parts[i].trim(), "shocks");
+        }
+        return out;
+    }
+
+    private static double parseDouble(String raw, String field) {
+        try {
+            double v = Double.parseDouble(raw);
+            if (!Double.isFinite(v)) {
+                throw new PricingException("NON_NUMERIC", field, "Non-finite value: " + raw, "Provide a finite number");
+            }
+            return v;
+        } catch (NumberFormatException ex) {
+            throw new PricingException("NON_NUMERIC", field, "Invalid number '" + raw + "'", "Use '.' decimal format");
+        }
+    }
+
+    private static void printPriceReport(
+            ScheduleSpec spec,
+            PriceResult res,
+            YtmResult ytmResult,
+            YieldCurve curve,
+            double shiftBp,
+            double spreadBp,
+            RiskMetrics risk,
+            List<ShockRow> shocks) {
+        System.out.printf(Locale.ROOT,
+                "Bond: issue=%s maturity=%s settle=%s freq=%s dayCount=%s face=%.2f coupon=%.4f%%%n",
+                spec.issueDate(), spec.maturityDate(), res.settlementDate(), spec.frequency(),
+                spec.dayCount().name(), spec.faceValue(), spec.couponRate() * 100.0);
+        if (curve != null) {
+            System.out.printf(Locale.ROOT,
+                    "Curve: date=%s compounding=%s interp=%s shift=%.2fbp spread=%.2fbp sha256=%s%n",
+                    curve.curveDate(), curve.compounding(), curve.interpolator(), shiftBp, spreadBp,
+                    curve.sha256().substring(0, 12) + "...");
+        } else if (ytmResult != null) {
+            System.out.printf(Locale.ROOT,
+                    "YTM Solved: %.10f%% (iterations=%d, status=%s, residual=%.3e)%n",
+                    ytmResult.yieldDecimal() * 100.0, ytmResult.iterations(), ytmResult.status(), ytmResult.residual());
+        } else {
+            System.out.printf(Locale.ROOT, "Yield: %.8f%% (f=%d)%n",
+                    res.yieldUsed() * 100.0, res.compoundingFrequency());
+        }
+        System.out.printf(Locale.ROOT,
+                "Prices (per 100): Clean=%.8f  Accrued=%.8f  Dirty=%.8f%n",
+                res.cleanPer100(), res.accruedPer100(), res.dirtyPer100());
+        System.out.printf(Locale.ROOT,
+                "Prices (currency): Clean=%.2f  Accrued=%.2f  Dirty=%.2f%n",
+                res.cleanCurrency(), res.accruedCurrency(), res.dirtyCurrency());
+
+        String label = risk.effective() ? "Effective " : "";
+        String macStr = Double.isNaN(risk.macaulayDurationYears())
+                ? "N/A"
+                : String.format(Locale.ROOT, "%.6f yr", risk.macaulayDurationYears());
+        String elastStr = risk.priceYieldElasticity().defined()
+                ? String.format(Locale.ROOT, "%.6f", risk.priceYieldElasticity().value())
+                : (risk.priceYieldElasticity().warningCode() != null
+                    ? risk.priceYieldElasticity().warningCode()
+                    : "N/A");
+        System.out.printf(Locale.ROOT,
+                "Risk: Macaulay=%s  %sModDur=%.6f yr  %sConvexity=%.6f yr^2  %sDV01(100)=%.6f  %sDV01(curr)=%.4f  Elasticity=%s%n",
+                macStr, label, risk.modifiedDurationYears(), label, risk.convexityYearsSquared(),
+                label, risk.dv01Per100(), label, risk.dv01Currency(), elastStr);
+
+        System.out.println("\nCash-Flow Table:");
+        System.out.println("--------------------------------------------------------------------------------");
+        System.out.printf(Locale.ROOT, "%-6s %-12s %12s %10s %12s %12s %12s%n",
+                "Period", "PayDate", "CashFlow", "Tau", "DF", "PV(curr)", "PV(100)");
+        System.out.println("--------------------------------------------------------------------------------");
+        for (CashFlowPv pv : res.cashFlowPvs()) {
+            System.out.printf(Locale.ROOT, "%-6d %-12s %12.4f %10.6f %12.8f %12.4f %12.6f%n",
+                    pv.periodIndex(), pv.paymentDate(), pv.cashFlowAmount(), pv.tauPeriods(),
+                    pv.discountFactor(), pv.pvCurrency(), pv.pvPer100());
         }
 
-        printScheduleTable(spec, flows, settlementDate);
-        return 0;
+        System.out.println("\nYield Shock Table (per 100):");
+        System.out.println("----------------------------------------------------------------------------------------------------");
+        System.out.printf(Locale.ROOT, "%8s %12s %12s %10s %9s %12s %12s %10s %10s%n",
+                "ShockBp", "BaseClean", "FullReprice", "AbsChg", "PctChg%", "DurEst", "DurConvEst", "DurErr", "D+CErr");
+        System.out.println("----------------------------------------------------------------------------------------------------");
+        for (ShockRow sr : shocks) {
+            System.out.printf(Locale.ROOT, "%8.1f %12.6f %12.6f %10.6f %9.4f %12.6f %12.6f %10.6f %10.6f%n",
+                    sr.shockBp(), sr.baseCleanPer100(), sr.shockedCleanPer100(), sr.absChangePer100(),
+                    sr.pctChange(), sr.durationEstCleanPer100(), sr.durationConvexityEstCleanPer100(),
+                    sr.durationError(), sr.durationConvexityError());
+        }
     }
 
     private static void printScheduleTable(ScheduleSpec spec, List<CashFlow> flows, LocalDate settlementDate) {
@@ -164,14 +432,8 @@ public final class Main {
         System.out.println("-----------------------------------------------------------------------------------------------");
         for (CashFlow cf : flows) {
             System.out.printf(Locale.ROOT, "%-6d %-12s %-12s %-12s %10.6f %12.4f %12.2f %12.4f%n",
-                    cf.periodIndex(),
-                    cf.accrualStart(),
-                    cf.accrualEnd(),
-                    cf.paymentDate(),
-                    cf.accrualFraction(),
-                    cf.couponAmount(),
-                    cf.principalAmount(),
-                    cf.totalAmount());
+                    cf.periodIndex(), cf.accrualStart(), cf.accrualEnd(), cf.paymentDate(),
+                    cf.accrualFraction(), cf.couponAmount(), cf.principalAmount(), cf.totalAmount());
         }
         System.out.println("-----------------------------------------------------------------------------------------------");
         System.out.printf(Locale.ROOT, "Total periods: %d%n", flows.size());
@@ -215,23 +477,14 @@ public final class Main {
 
     private static void printUsage() {
         System.out.println("Usage: bondforge <command> [options]");
-        System.out.println("Commands: selfcheck, schedule, bench, version, help");
+        System.out.println("Commands: selfcheck, schedule, price, elasticity, bench, version, help");
     }
 
     private static void printScheduleUsage() {
         System.out.println("Usage: bondforge schedule --issue yyyy-MM-dd --maturity yyyy-MM-dd [options]");
-        System.out.println("Options:");
-        System.out.println("  --first-coupon yyyy-MM-dd     Optional first coupon date (short/long stub)");
-        System.out.println("  --freq NAME                   ANNUAL | SEMI_ANNUAL | QUARTERLY | MONTHLY | ZERO");
-        System.out.println("  --day-count NAME              30/360 US | 30E/360 | ACT/360 | ACT/365F | ACT/ACT ISDA | ACT/ACT ICMA");
-        System.out.println("  --bdc NAME                    UNADJUSTED | FOLLOWING | MODIFIED_FOLLOWING | PRECEDING");
-        System.out.println("  --calendar NAME               WEEKENDS | US_SAMPLE | <csv stem>");
-        System.out.println("  --eom true|false              End-of-month rule (default false)");
-        System.out.println("  --adjusted-accrual true|false Use adjusted dates for accrual bounds (default true)");
-        System.out.println("  --face AMOUNT                 Face value (default 100.0)");
-        System.out.println("  --coupon PCT                  Annual coupon rate in percent (default 5.0)");
-        System.out.println("  --trade-date yyyy-MM-dd       Trade date for settlement resolution");
-        System.out.println("  --lag N                       Settlement lag in business days (default 0)");
-        System.out.println("  --settlement yyyy-MM-dd       Explicit settlement date");
+    }
+
+    private static void printPriceUsage() {
+        System.out.println("Usage: bondforge price --issue yyyy-MM-dd --maturity yyyy-MM-dd [--settle yyyy-MM-dd] (--yield-pct Y | --clean-price P | --curve FILE) [options]");
     }
 }

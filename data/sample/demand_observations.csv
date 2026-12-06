@@ -1,0 +1,7 @@
+# Sample (price, quantity) demand observations
+price,quantity
+10.0,100.0
+12.0,80.0
+15.0,62.0
+18.0,50.0
+20.0,44.0
