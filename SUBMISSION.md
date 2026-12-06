@@ -2,7 +2,7 @@
 
 Candidate Name: Harsh Shringi
 Institution & Roll Identifier: VIT Bhopal University | 23BCE11192
-GitHub Repository Link: [REPO URL]
+GitHub Repository Link: https://github.com/Dev-Harsh773/bondforge-yubi-challenge
 Target Commit Hash: edb4c8dab63d281c25949908bfe89fc8c7131dc3 (code frozen at this commit; later commits are documentation only)
 
 ## 1. Problem Definition
