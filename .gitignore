@@ -14,3 +14,6 @@ Thumbs.db
 __pycache__/
 *.pyc
 .venv/
+
+project.md
+DEFENSE.md
